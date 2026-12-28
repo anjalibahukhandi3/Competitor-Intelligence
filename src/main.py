@@ -4,6 +4,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 import structlog
 
+from src.api.router import api_router
 from src.config import settings
 from src.database import verify_db_connection, engine
 from src.exceptions import (
@@ -82,7 +83,7 @@ async def add_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-    if settings.env.lower() not in {"development", "dev", "local"}:
+    if not settings.is_development:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     return response
@@ -98,8 +99,6 @@ async def root_health_check():
     }
 
 # Include versioned routers (registered in src/api/router.py)
-from src.api.router import api_router
-
 app.include_router(api_router)
 
 

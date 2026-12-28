@@ -41,13 +41,6 @@ class SnapshotResponse(BaseModel):
     created_at: datetime
 
 
-class SnapshotListResponse(BaseModel):
-    """Paginated list of snapshots."""
-
-    items: list[SnapshotResponse]
-    total: int
-
-
 # ---------------------------------------------------------------------------
 # Change event schemas
 # ---------------------------------------------------------------------------

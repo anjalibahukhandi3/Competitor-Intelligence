@@ -1,4 +1,6 @@
+import sys
 from typing import AsyncGenerator
+
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -7,14 +9,12 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
 )
 from sqlalchemy.orm import declarative_base
+from sqlalchemy.pool import NullPool
 import structlog
 
 from src.config import settings
 
 logger = structlog.get_logger(__name__)
-
-import sys
-from sqlalchemy.pool import NullPool
 
 is_testing = "pytest" in sys.modules
 
@@ -108,6 +108,8 @@ def create_task_engine() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]
 # to ensure they are registered with SQLAlchemy's metadata registry.
 # This prevents mapper initialization errors (e.g. InvalidRequestError) in 
 # background processes like Celery which might otherwise not import every model.
+# The ImportError guard is needed: when a models module is imported first, it is only
+# partially loaded at this point and the import below fails harmlessly.
 try:
     from src.domains.users.models import User
     from src.domains.competitors.models import Competitor

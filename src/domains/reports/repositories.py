@@ -8,7 +8,7 @@ async ORM and returns plain ORM entities (or None / int).
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.domains.reports.models import Report, REPORT_STATUS_COMPLETED
+from src.domains.reports.models import Report
 
 
 class ReportRepository:
@@ -58,28 +58,6 @@ class ReportRepository:
         )
         result = await self.db.execute(statement)
         return list(result.scalars().all())
-
-    async def get_latest_completed(self, competitor_id: str) -> Report | None:
-        """Returns the most recent *completed* report for a competitor.
-
-        Used by:
-        - The monitoring scheduler to decide whether a fresh report is needed.
-        - The PDF and email modules to fetch content that is guaranteed to
-          have all AI fields populated (status == 'completed').
-
-        Returns None when no completed report exists yet.
-        """
-        statement = (
-            select(Report)
-            .where(
-                Report.competitor_id == competitor_id,
-                Report.status == REPORT_STATUS_COMPLETED,
-            )
-            .order_by(Report.created_at.desc())
-            .limit(1)
-        )
-        result = await self.db.execute(statement)
-        return result.scalar_one_or_none()
 
     async def count_by_competitor(self, competitor_id: str) -> int:
         """Returns the total number of reports for a competitor.

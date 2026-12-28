@@ -15,6 +15,7 @@ import resend
 import structlog
 
 from src.config import settings
+from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
 from src.exceptions import AppException
 
 logger = structlog.get_logger(__name__)
@@ -39,10 +40,6 @@ class EmailConfigurationException(EmailException):
 class EmailDeliveryException(EmailException):
     """The Resend API rejected the request, or all retries were exhausted."""
     pass
-
-
-def _is_key_valid(api_key: str | None) -> bool:
-    return bool(api_key and not api_key.startswith("your_"))
 
 
 def _is_sender_configured(sender: str | None) -> bool:
@@ -100,7 +97,7 @@ async def send_intelligence_report_email(
         to_domain=to_email.rsplit("@", 1)[-1] if to_email and "@" in to_email else "unknown",
     )
 
-    if not _is_key_valid(api_key):
+    if not is_api_key_configured(api_key):
         log.warning("Resend API key is missing or default placeholder")
         raise EmailConfigurationException("Resend API key is not configured.")
 
@@ -165,7 +162,7 @@ async def send_intelligence_report_email(
                 status_code=status_code,
                 error=str(exc),
             )
-            if attempt < retries and status_code in (429, 500, 502, 503, 504):
+            if attempt < retries and status_code in RETRYABLE_STATUS_CODES:
                 await asyncio.sleep(2 ** attempt)
                 continue
             raise EmailDeliveryException(f"Resend API error: {exc}") from exc

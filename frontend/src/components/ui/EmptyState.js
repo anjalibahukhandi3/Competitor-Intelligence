@@ -1,58 +1,9 @@
-'use client'
-
-import { motion } from 'framer-motion'
-
-export default function EmptyState({ 
-  icon: Icon, 
-  title, 
-  description, 
-  action, 
-  className = '' 
-}) {
+export default function EmptyState({ title, description, action }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className={`flex flex-col items-center justify-center p-12 text-center ${className}`}
-    >
-      {Icon && (
-        <motion.div
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ delay: 0.2 }}
-          className="w-16 h-16 mb-6 text-gray-400 dark:text-gray-500"
-        >
-          <Icon className="w-full h-full" />
-        </motion.div>
-      )}
-      
-      <motion.h3
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.3 }}
-        className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2"
-      >
-        {title}
-      </motion.h3>
-      
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.4 }}
-        className="text-gray-500 dark:text-gray-400 mb-6 max-w-sm"
-      >
-        {description}
-      </motion.p>
-      
-      {action && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.5 }}
-        >
-          {action}
-        </motion.div>
-      )}
-    </motion.div>
+    <div className="bg-panel px-6 py-10 sm:px-10">
+      <h3 className="text-lg">{title}</h3>
+      <p className="mt-2 max-w-prose text-muted">{description}</p>
+      {action && <div className="mt-6">{action}</div>}
+    </div>
   )
 }

@@ -24,10 +24,15 @@ import structlog
 
 from src.ai.exceptions import AIConfigurationException, GeminiException
 from src.config import settings
+from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
 
 logger = structlog.get_logger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+#: Current models spend part of this budget on thinking before they answer, so a
+#: small limit can cut the JSON short.
+MAX_OUTPUT_TOKENS = 32_768
 
 
 class GeminiClient:
@@ -39,7 +44,7 @@ class GeminiClient:
         Gemini API key. Reads ``GEMINI_API_KEY`` from settings when None.
     model : str | None
         Model name. Reads ``GEMINI_MODEL`` from settings when None.
-        Defaults to ``gemini-2.0-flash``.
+        Defaults to ``gemini-3.6-flash``.
     timeout : float
         Per-request timeout in seconds (default 60 s).
     """
@@ -54,9 +59,6 @@ class GeminiClient:
         self.model = model or settings.ai.gemini_model
         self.timeout = timeout
 
-    def _is_key_valid(self) -> bool:
-        return bool(self.api_key and not self.api_key.startswith("your_"))
-
     # ------------------------------------------------------------------
     # Async methods required for text and structured generation
     # ------------------------------------------------------------------
@@ -70,7 +72,7 @@ class GeminiClient:
         """Sends a text prompt to Gemini and returns the generated text response."""
         log = logger.bind(model=self.model, client="GeminiClient")
 
-        if not self._is_key_valid():
+        if not is_api_key_configured(self.api_key):
             log.warning("Gemini API key is missing or default placeholder")
             raise AIConfigurationException("Gemini API key is not configured.")
 
@@ -85,7 +87,7 @@ class GeminiClient:
                 config = genai_types.GenerateContentConfig(
                     system_instruction=system_prompt if system_prompt else None,
                     temperature=settings.ai.agent_temperature,
-                    max_output_tokens=8192,
+                    max_output_tokens=MAX_OUTPUT_TOKENS,
                 )
                 response = await client.aio.models.generate_content(
                     model=self.model,
@@ -106,7 +108,7 @@ class GeminiClient:
                     status_code=status_code,
                     error=str(api_err),
                 )
-                if attempt < retries and status_code in (429, 500, 502, 503, 504):
+                if attempt < retries and status_code in RETRYABLE_STATUS_CODES:
                     await asyncio.sleep(2 ** attempt)
                     continue
                 raise GeminiException(f"Gemini API error: {api_err}") from api_err
@@ -123,7 +125,7 @@ class GeminiClient:
         """Sends a prompt to Gemini and parses the JSON response into a Pydantic model."""
         log = logger.bind(model=self.model, schema=schema_class.__name__, client="GeminiClient")
 
-        if not self._is_key_valid():
+        if not is_api_key_configured(self.api_key):
             log.warning("Gemini API key is missing or default placeholder")
             raise AIConfigurationException("Gemini API key is not configured.")
 
@@ -153,7 +155,7 @@ class GeminiClient:
                     config=genai_types.GenerateContentConfig(
                         system_instruction=system_instruction,
                         temperature=settings.ai.agent_temperature,
-                        max_output_tokens=8192,
+                        max_output_tokens=MAX_OUTPUT_TOKENS,
                     ),
                 )
 
@@ -200,7 +202,7 @@ class GeminiClient:
                     status_code=status_code,
                     error=str(api_err),
                 )
-                if attempt < retries and status_code in (429, 500, 502, 503, 504):
+                if attempt < retries and status_code in RETRYABLE_STATUS_CODES:
                     await asyncio.sleep(2 ** attempt)
                     continue
                 raise GeminiException(f"Gemini API error: {api_err}") from api_err

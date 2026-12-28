@@ -21,7 +21,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +70,13 @@ class NewsItem(BaseModel):
         description="Inferred sentiment of the article relative to the competitor",
     )
     summary: str = Field(description="One-sentence summary of the news item")
+
+
+class Recommendation(BaseModel):
+    """One action suggested to the user, grounded in the collected findings."""
+
+    title: str = Field(description="Short action, e.g. 'Add a free entry plan'")
+    description: str = Field(description="Why, citing the specific finding it is based on")
 
 
 class SWOTAnalysis(BaseModel):
@@ -126,16 +133,17 @@ class HiringAgentInput(AgentInput):
 class ReportGenerationAgentInput(BaseModel):
     """Aggregated signals fed into the ReportGenerationAgent.
 
-    Composed by the orchestrator after all parallel agents complete.
+    Composed by the orchestrator after all parallel agents complete. A signal is
+    None when its source could not be reached.
     """
 
     competitor_id: str
     competitor_name: str
     competitor_url: str
-    research: ResearchAgentOutput
-    news: NewsAgentOutput
-    pricing: PricingAgentOutput
-    hiring: HiringAgentOutput
+    research: ResearchAgentOutput | None
+    news: NewsAgentOutput | None
+    pricing: PricingAgentOutput | None
+    hiring: HiringAgentOutput | None
 
 
 # ---------------------------------------------------------------------------
@@ -218,8 +226,15 @@ class ReportGenerationAgentOutput(BaseModel):
     pricing_analysis: str = Field(description="Narrative analysis of their pricing strategy")
     feature_analysis: str = Field(description="Product feature comparison narrative")
     market_position: str = Field(description="Assessment of their market positioning")
-    raw_ai_response: str = Field(description="Full JSON of the aggregated signal for audit")
+    raw_ai_response: str = Field(
+        default="",
+        description="Leave empty — the application stores the collected signals here",
+    )
     swot: SWOTAnalysis = Field(description="Structured SWOT breakdown")
+    recommendations: list[Recommendation] = Field(
+        default_factory=list,
+        description="Three to five recommended actions, each tied to a finding",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -233,10 +248,10 @@ class OrchestratorResult(BaseModel):
     """
 
     report_generation: ReportGenerationAgentOutput
-    research: ResearchAgentOutput
-    news: NewsAgentOutput
-    pricing: PricingAgentOutput
-    hiring: HiringAgentOutput
+    research: ResearchAgentOutput | None
+    news: NewsAgentOutput | None
+    pricing: PricingAgentOutput | None
+    hiring: HiringAgentOutput | None
 
 
 # ---------------------------------------------------------------------------

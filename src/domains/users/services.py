@@ -37,11 +37,3 @@ class UserService:
             raise ValueError("User account is inactive")
 
         return create_access_token(user.id, email=user.email)
-
-    async def get_user(self, user_id: str) -> User:
-        """Retrieves user profile by ID or raises an error if not found."""
-        user = await self.repository.get_by_id(user_id)
-        if not user:
-            raise ValueError("User not found")
-        return user
-

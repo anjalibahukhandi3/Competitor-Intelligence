@@ -7,12 +7,16 @@ competitor monitoring.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 import uuid
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
+
+if TYPE_CHECKING:
+    from src.domains.competitors.models import Competitor
 
 
 class CompetitorSnapshot(Base):
@@ -64,6 +68,14 @@ class CompetitorSnapshot(Base):
         Text,
         nullable=True,
         comment="Raw markdown content scraped from competitor pricing page",
+    )
+
+    # The competitor's website at capture time. A snapshot of another address is
+    # not comparable, so editing the website starts a new baseline.
+    source_url: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment="Competitor website address this snapshot was taken from",
     )
 
     # Audit Timestamp

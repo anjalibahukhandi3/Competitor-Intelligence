@@ -12,14 +12,6 @@ class AppException(Exception):
         self.status_code = status_code
         super().__init__(message)
 
-class DomainException(AppException):
-    """Exception raised during business logic operations."""
-    pass
-
-class RepositoryException(AppException):
-    """Exception raised during database constraints or persistence failures."""
-    pass
-
 class AIExecutionException(AppException):
     """Exception raised when an agent run, LLM, or scraper fails."""
     pass

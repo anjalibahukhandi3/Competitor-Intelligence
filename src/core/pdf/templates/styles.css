@@ -54,6 +54,14 @@ h2 {
     letter-spacing: -0.3px;
 }
 
+h2, h3 {
+    break-after: avoid;
+}
+
+ul {
+    padding-left: 16px;
+}
+
 h3 {
     font-size: 12pt;
     margin-top: 12px;
@@ -286,6 +294,7 @@ table.data-table tr:nth-child(even) {
     border-radius: 6px;
     padding: 12px 16px;
     margin-bottom: 10px;
+    break-inside: avoid;
 }
 
 .card-title {
@@ -302,6 +311,7 @@ table.data-table tr:nth-child(even) {
     border-radius: 4px;
     padding: 10px 14px;
     margin-bottom: 8px;
+    break-inside: avoid;
 }
 
 .rec-number {
@@ -313,7 +323,7 @@ table.data-table tr:nth-child(even) {
 /* Section Container */
 .section-container {
     padding-top: 10px;
-    padding-bottom: 10px;
+    padding-bottom: 14px;
 }
 
 .meta-grid {

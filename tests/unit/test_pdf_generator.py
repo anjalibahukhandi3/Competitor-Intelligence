@@ -7,7 +7,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.core.pdf.generator import PDFReportGenerator
+from src.core.pdf.generator import (
+    PDFGenerationError,
+    PDFReportGenerator,
+    _shorten,
+    _to_list,
+)
 from src.domains.reports.models import Report
 
 
@@ -189,3 +194,43 @@ def test_to_namespace_renames_items_key() -> None:
     assert result.overall_sentiment == "positive"
     assert isinstance(result.news_items, list)
     assert result.news_items[0].headline == "Test"
+
+
+def test_no_blank_pdf_is_saved_when_every_renderer_fails(sample_report: Report, tmp_path: Path) -> None:
+    """Fails loudly, keeping an existing PDF, instead of writing an unreadable file."""
+    existing = tmp_path / f"report_{sample_report.id}.pdf"
+    existing.write_bytes(b"earlier good pdf")
+    with (
+        patch("src.core.pdf.generator._try_load_weasyprint", return_value=None),
+        patch.dict("sys.modules", {"reportlab.platypus": None}),
+        pytest.raises(PDFGenerationError),
+    ):
+        PDFReportGenerator().generate_pdf(sample_report, output_dir=tmp_path)
+    assert existing.read_bytes() == b"earlier good pdf"
+    assert list(tmp_path.iterdir()) == [existing]
+
+
+def test_fallback_accepts_text_that_looks_like_markup(sample_report: Report, tmp_path: Path) -> None:
+    sample_report.summary = "It's a < b & c <para> or <b>unclosed \"text\""
+    with patch("src.core.pdf.generator._try_load_weasyprint", return_value=None):
+        path = PDFReportGenerator().generate_pdf(sample_report, output_dir=tmp_path)
+    assert Path(path).stat().st_size > 1000
+
+
+def test_recommendations_come_from_report_data(sample_report: Report) -> None:
+    generator = PDFReportGenerator()
+    assert "No recommendations were generated" in generator.generate_html(sample_report)
+
+    raw = json.loads(sample_report.raw_ai_response)
+    raw["recommendations"] = [{"title": "Offer a free plan", "description": "Acme has one."}]
+    sample_report.raw_ai_response = json.dumps(raw)
+    html = generator.generate_html(sample_report)
+    assert "Offer a free plan" in html
+    assert "No recommendations were generated" not in html
+
+
+def test_text_helpers_clean_bullets_and_shorten_on_words() -> None:
+    assert _to_list("• One\n- Two\n* Three\n-5% churn\n") == ["One", "Two", "Three", "-5% churn"]
+    assert _to_list("plain text") == ["plain text"]
+    assert _shorten("Short text.") == "Short text."
+    assert _shorten("alpha beta gamma", limit=12) == "alpha beta…"

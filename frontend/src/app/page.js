@@ -3,29 +3,48 @@
 import { useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowRight, ArrowUpRight, BarChart3, BellRing, Check, ChevronRight, Eye, Radar, ShieldCheck, Sparkles, Zap } from 'lucide-react'
-import { motion } from 'framer-motion'
+import AppPreview from '@/components/landing/AppPreview'
+import PageStack from '@/components/landing/PageStack'
+import TryIt from '@/components/landing/TryIt'
+import Wordmark from '@/components/layout/Wordmark'
+import LinePattern from '@/components/pattern/LinePattern'
+import Reveal from '@/components/ui/Reveal'
+import ThemeToggle from '@/components/ui/ThemeToggle'
 import { useAuth } from '@/contexts/AuthContext'
+import { APP_NAME } from '@/utils/constants'
 
-const capabilities = [
+const PRIMARY_LINK =
+  'inline-flex min-h-12 items-center rounded-[3px] bg-ink px-6 font-medium text-paper hover:bg-ink/85'
+
+// Header links, in the order the sections appear on the page.
+const SECTIONS = [
+  ['try-it', 'Try it'],
+  ['features', 'Features'],
+  ['how-it-works', 'How it works'],
+]
+
+const FEATURES = [
   {
-    icon: Radar,
-    title: 'Keep a close watch',
-    description: 'Track competitor pages and product updates from one calm, focused workspace.',
-    color: 'lavender',
+    title: 'Homepages and pricing pages',
+    description:
+      'Each check saves a copy of both pages. You can open any past copy and read what it said that day.',
   },
   {
-    icon: BellRing,
-    title: 'Catch meaningful changes',
-    description: 'See what changed, when it happened, and where to look next.',
-    color: 'mint',
+    title: 'What was added, what was removed',
+    description:
+      'Changes are listed with the wording that moved, sorted into categories such as pricing, features or hiring, and rated by impact.',
   },
   {
-    icon: BarChart3,
-    title: 'Turn signals into context',
-    description: 'Bring monitoring activity and intelligence reports together for faster research.',
-    color: 'peach',
+    title: 'Reports you can hand over',
+    description:
+      'Generate a written analysis of a competitor, covering strengths, weaknesses, pricing and position. Read it on screen or download the PDF.',
   },
+]
+
+const STEPS = [
+  ['Add a company', 'A name and a web address are enough.'],
+  ['Leave it running', 'Active competitors are checked every day. You can also run a check yourself.'],
+  ['Read what moved', 'Filter the list by category or impact, or follow one company over time.'],
 ]
 
 export default function HomePage() {
@@ -37,102 +56,110 @@ export default function HomePage() {
   }, [isAuthenticated, loading, router])
 
   if (loading || isAuthenticated) {
-    return <div className="min-h-screen bg-[#f8f8f5]" aria-label="Loading workspace" />
+    return <div className="min-h-screen" aria-label="Loading" />
   }
 
   return (
-    <main className="landing-shell min-h-screen overflow-hidden text-slate-900">
-      <div className="landing-glow landing-glow-one" aria-hidden="true" />
-      <div className="landing-glow landing-glow-two" aria-hidden="true" />
-
-      <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
-        <Link href="/" className="flex items-center gap-3" aria-label="Competitor Intelligence home">
-          <span className="brand-mark shrink-0"><Radar className="h-5 w-5" strokeWidth={2.2} /></span>
-          <span className="whitespace-nowrap text-[13px] font-bold tracking-[-0.04em] sm:text-[15px]">Competitor<span className="hidden text-slate-500 sm:inline"> Intelligence</span></span>
-        </Link>
-        <nav className="hidden items-center gap-8 text-sm font-medium text-slate-600 md:flex" aria-label="Main navigation">
-          <a href="#how-it-works" className="transition hover:text-slate-950">How it works</a>
-          <a href="#features" className="transition hover:text-slate-950">What you can track</a>
-        </nav>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Link href="/auth/login" className="whitespace-nowrap rounded-full px-1.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white/70 sm:px-4 sm:text-sm">Log in</Link>
-          <Link href="/auth/register" className="button-ink inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2.5 text-xs font-semibold text-white transition sm:gap-2 sm:px-5 sm:text-sm">
-            Get started <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          </Link>
+    <>
+      <header className="sticky top-0 z-30 border-b border-line bg-paper">
+        <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-4 px-5 md:gap-10 sm:px-8">
+          <Wordmark />
+          <nav className="hidden items-center gap-7 whitespace-nowrap md:flex" aria-label="Main">
+            {SECTIONS.map(([id, label]) => (
+              <a key={id} href={`#${id}`} className="text-muted hover:text-ink">{label}</a>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-2 whitespace-nowrap sm:gap-4">
+            <ThemeToggle />
+            <Link href="/auth/login" className="font-medium hover:underline hover:underline-offset-4">Sign in</Link>
+          </div>
         </div>
       </header>
 
-      <section className="relative z-10 mx-auto grid w-full max-w-7xl items-center gap-12 px-5 pb-20 pt-12 sm:px-8 sm:pt-16 lg:grid-cols-[1.05fr_.95fr] lg:gap-10 lg:px-10 lg:pb-28 lg:pt-20">
-        <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, ease: 'easeOut' }} className="max-w-2xl">
-          <div className="eyebrow-pill mb-7 inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold tracking-[0.01em] text-slate-700">
-            <Sparkles className="h-3.5 w-3.5 text-violet-600" /> Competitive research, with a little more clarity
-          </div>
-          <h1 className="text-balance text-[clamp(3.1rem,7.4vw,6.2rem)] font-semibold leading-[.99] tracking-[-.075em] text-slate-950">
-            See what they&apos;re doing.<br />Know what to do <span className="headline-accent">next.</span>
-          </h1>
-          <p className="mt-7 max-w-xl text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">
-            A calmer way to keep up with your market. Monitor competitor websites, spot changes, and bring your research into one clear workspace.
-          </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Link href="/auth/register" className="button-ink inline-flex items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold text-white transition">
-              Create your workspace <ArrowRight className="h-4 w-4" />
-            </Link>
-            <a href="#how-it-works" className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-semibold text-slate-700 transition hover:bg-white/70">
-              Take a look <ArrowDown className="h-4 w-4" />
-            </a>
-          </div>
-          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-500">
-            <span className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-emerald-700" /> Your research, organized</span>
-            <span className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-emerald-700" /> Changes surfaced clearly</span>
-          </div>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 24, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: .7, delay: .12, ease: 'easeOut' }} className="relative mx-auto w-full max-w-[560px]">
-          <div className="orbit orbit-one" aria-hidden="true" />
-          <div className="orbit orbit-two" aria-hidden="true" />
-          <div className="workspace-preview relative z-10 rounded-[1.75rem] p-3 sm:p-4">
-            <div className="overflow-hidden rounded-[1.25rem] border border-slate-200/80 bg-white shadow-[0_22px_70px_-35px_rgba(34,38,59,.4)]">
-              <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                <div className="flex items-center gap-2.5"><span className="brand-mark brand-mark-small"><Radar className="h-4 w-4" /></span><span className="text-xs font-bold tracking-tight text-slate-800">Workspace preview</span></div>
-                <span className="rounded-full bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-500">Illustrative</span>
-              </div>
-              <div className="grid grid-cols-2 gap-3 p-4 sm:gap-4 sm:p-5">
-                <div className="preview-stat rounded-2xl bg-[#f4f2fb] p-4"><span className="text-[10px] font-semibold uppercase tracking-[.12em] text-slate-500">Competitors</span><div className="mt-3 flex min-h-10 items-center justify-between gap-2"><span className="text-base font-semibold tracking-[-.04em] text-slate-900">Stay organized</span><span className="rounded-lg bg-white/80 p-2 text-violet-700"><Eye className="h-4 w-4" /></span></div><span className="mt-1 block text-[11px] text-slate-500">Your market in one place</span></div>
-                <div className="preview-stat rounded-2xl bg-[#eff6f3] p-4"><span className="text-[10px] font-semibold uppercase tracking-[.12em] text-slate-500">Changes</span><div className="mt-3 flex min-h-10 items-center justify-between gap-2"><span className="text-base font-semibold tracking-[-.04em] text-slate-900">Spot updates</span><span className="rounded-lg bg-white/80 p-2 text-emerald-700"><Zap className="h-4 w-4" /></span></div><span className="mt-1 block text-[11px] text-slate-500">Important shifts, together</span></div>
-                <div className="col-span-2 rounded-2xl border border-slate-100 p-4 sm:p-5">
-                  <div className="mb-5 flex items-center justify-between"><div><span className="block text-xs font-semibold text-slate-800">A clearer view of the market</span><span className="mt-1 block text-[11px] text-slate-500">Illustrative activity view</span></div><span className="rounded-full bg-slate-50 px-2.5 py-1 text-[10px] font-medium text-slate-500">Preview</span></div>
-                  <div className="flex h-24 items-end gap-2 sm:h-32 sm:gap-3" aria-hidden="true">
-                    {[34, 48, 39, 66, 52, 75, 61, 88, 69, 96, 79, 100].map((height, index) => <span key={index} className={`preview-bar ${index === 9 ? 'preview-bar-highlight' : ''}`} style={{ height: `${height}%` }} />)}
-                  </div>
-                  <div className="mt-3 flex justify-between border-t border-slate-100 pt-3 text-[9px] font-medium uppercase tracking-[.1em] text-slate-400"><span>Monitor</span><span>Understand</span><span>Respond</span></div>
-                </div>
-                <div className="col-span-2 flex items-center gap-3 rounded-2xl bg-[#fcf6f0] p-4"><span className="rounded-xl bg-white p-2.5 text-amber-700"><ShieldCheck className="h-4 w-4" /></span><div><span className="block text-xs font-semibold text-slate-800">Built for focused research</span><span className="mt-0.5 block text-[11px] text-slate-500">Less tab-switching. More useful context.</span></div><ChevronRight className="ml-auto h-4 w-4 text-slate-400" /></div>
+      <main>
+        <section className="relative lg:min-h-[calc(100svh-4rem)]">
+          <div className="mx-auto flex max-w-[1240px] flex-col justify-center px-5 pb-14 pt-14 sm:px-8 lg:min-h-[calc(100svh-4rem)] lg:pb-20">
+            <div className="lg:w-[46%]">
+              <h1 className="text-[clamp(2.5rem,4.9vw,4.25rem)] font-bold leading-[1.04] tracking-[-0.02em]">
+                Know when a competitor changes their pricing page
+              </h1>
+              <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted">
+                {APP_NAME} checks your competitors&apos; websites every day and shows you the words
+                and prices that changed.
+              </p>
+              <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-4">
+                <Link href="/auth/register" className={PRIMARY_LINK}>Create an account</Link>
+                <a href="#try-it" className="link">Try it on a sample page</a>
               </div>
             </div>
           </div>
-          <div className="floating-note floating-note-top hidden items-center gap-2 rounded-2xl px-3 py-2.5 sm:flex"><span className="rounded-lg bg-[#eee9fa] p-2 text-violet-700"><Radar className="h-4 w-4" /></span><span><b className="block text-[11px] text-slate-800">Stay in the loop</b><small className="text-[10px] text-slate-500">Your market, in focus</small></span></div>
-          <div className="floating-note floating-note-bottom hidden items-center gap-2 rounded-2xl px-3 py-2.5 sm:flex"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e6f2eb] text-[10px] font-bold text-emerald-800">SS</span><span><b className="block text-[11px] text-slate-800">One focused workspace</b><small className="text-[10px] text-slate-500">Made for your next move</small></span></div>
-        </motion.div>
-      </section>
+          <div className="relative h-[520px] overflow-hidden bg-panel lg:absolute lg:inset-y-0 lg:left-1/2 lg:right-0 lg:h-auto">
+            <LinePattern />
+            <PageStack className="relative h-full" />
+          </div>
+        </section>
 
-      <section id="features" className="relative z-10 border-y border-white/70 bg-white/45 px-5 py-16 sm:px-8 sm:py-20 lg:px-10">
-        <div className="mx-auto max-w-7xl">
-          <div className="mb-9 flex flex-col justify-between gap-4 sm:mb-11 sm:flex-row sm:items-end">
-            <div><p className="section-kicker">Your research, less scattered</p><h2 className="mt-3 max-w-lg text-3xl font-semibold tracking-[-.055em] text-slate-900 sm:text-4xl">A better way to keep your eyes on the market.</h2></div>
-            <p className="max-w-sm text-sm leading-6 text-slate-600">The useful details are easier to act on when they live together.</p>
+        <section id="try-it" className="mx-auto max-w-[1240px] scroll-mt-16 px-5 py-20 sm:px-8">
+          <Reveal>
+            <h2 className="text-3xl sm:text-4xl">Edit the page. See what gets flagged.</h2>
+            <p className="mb-10 mt-4 max-w-prose text-[17px] leading-relaxed text-muted">
+              This is a sample pricing page. Change it like a competitor would, and the entry you
+              would get appears beside it.
+            </p>
+            <TryIt />
+          </Reveal>
+        </section>
+
+        <section className="bg-panel">
+          <div className="mx-auto max-w-[1240px] px-5 py-20 sm:px-8">
+            <Reveal>
+              <h2 className="mb-8 text-3xl sm:text-4xl">Inside the app</h2>
+              <AppPreview />
+            </Reveal>
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {capabilities.map(({ icon: Icon, title, description, color }, index) => <motion.article key={title} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }} transition={{ delay: index * .08, duration: .4 }} className="capability-card rounded-3xl p-6 sm:p-7"><span className={`capability-icon capability-${color}`}><Icon className="h-5 w-5" /></span><h3 className="mt-6 text-lg font-semibold tracking-tight text-slate-900">{title}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{description}</p></motion.article>)}
+        </section>
+
+        <section id="features" className="mx-auto max-w-[1240px] scroll-mt-16 px-5 py-20 sm:px-8">
+          <h2 className="max-w-xl text-3xl sm:text-4xl">What it keeps track of</h2>
+          <dl className="mt-12">
+            {FEATURES.map(({ title, description }) => (
+              <Reveal key={title}>
+                <div className="group grid gap-x-16 gap-y-2 border-t border-edge py-7 md:grid-cols-2">
+                  <dt className="text-xl font-semibold">
+                    <span className="pen">{title}</span>
+                  </dt>
+                  <dd className="max-w-prose text-[17px] leading-relaxed">{description}</dd>
+                </div>
+              </Reveal>
+            ))}
+          </dl>
+        </section>
+
+        <section id="how-it-works" className="relative scroll-mt-16 bg-panel">
+          <LinePattern />
+          <div className="relative mx-auto max-w-[1240px] px-5 py-20 sm:px-8">
+            <div className="bg-paper px-6 py-10 sm:px-10 sm:py-12">
+              <h2 className="text-3xl sm:text-4xl">How it works</h2>
+              <ol className="mt-10 grid gap-x-12 gap-y-8 md:grid-cols-3">
+                {STEPS.map(([title, description]) => (
+                  <li key={title} className="border-t-2 border-ink pt-4">
+                    <h3 className="text-xl">{title}</h3>
+                    <p className="mt-2 text-[17px] leading-relaxed text-muted">{description}</p>
+                  </li>
+                ))}
+              </ol>
+              <Link href="/auth/register" className={`${PRIMARY_LINK} mt-12`}>Create an account</Link>
+            </div>
           </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-[1240px] justify-between gap-4 px-5 py-7 text-sm sm:px-8">
+          <span>{APP_NAME}</span>
+          <Link href="/auth/login" className="link">Sign in</Link>
         </div>
-      </section>
-
-      <section id="how-it-works" className="relative z-10 mx-auto flex max-w-7xl flex-col items-start justify-between gap-7 px-5 py-16 sm:px-8 md:flex-row md:items-center lg:px-10 lg:py-20">
-        <div><p className="section-kicker">A little more signal</p><h2 className="mt-3 max-w-2xl text-3xl font-semibold leading-tight tracking-[-.055em] text-slate-900 sm:text-4xl">Make room for the work that moves you forward.</h2><p className="mt-3 max-w-xl text-sm leading-6 text-slate-600">Start with the competitors that matter. Build context over time. Decide what deserves your attention.</p></div>
-        <Link href="/auth/register" className="button-ink inline-flex shrink-0 items-center gap-2 rounded-full px-6 py-3.5 text-sm font-semibold text-white transition">Explore your workspace <ArrowRight className="h-4 w-4" /></Link>
-      </section>
-
-      <footer className="relative z-10 border-t border-slate-200/70 px-5 py-6 sm:px-8 lg:px-10"><div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 text-xs text-slate-500 sm:flex-row"><Link href="/" className="font-semibold tracking-tight text-slate-700">Competitor Intelligence</Link><span>Competitive research, with a little more clarity.</span><Link href="/auth/login" className="font-semibold text-slate-600 transition hover:text-slate-950">Sign in <span aria-hidden="true">→</span></Link></div></footer>
-    </main>
+      </footer>
+    </>
   )
 }

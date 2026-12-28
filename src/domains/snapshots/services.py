@@ -1,7 +1,7 @@
 """Snapshots domain — business logic services.
 
 This module contains three service classes:
-  - SnapshotService:  Crawls competitor websites, hashes content, stores snapshots.
+  - SnapshotService:  Crawls competitor websites, hashes content, captures snapshots.
   - ChangeDetector:   Diffs consecutive snapshots, uses Gemini to categorize changes.
   - TimelineService:  Collates snapshots, changes, and reports into a unified timeline.
 
@@ -14,12 +14,13 @@ Architecture rules
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import socket
 import uuid
+from dataclasses import dataclass
 from urllib.parse import urlsplit
-import asyncio
 
 import structlog
 
@@ -30,7 +31,7 @@ from src.domains.reports.repositories import ReportRepository
 from src.domains.snapshots.models import ChangeEvent, CompetitorSnapshot
 from src.domains.snapshots.repositories import ChangeEventRepository, SnapshotRepository
 from src.domains.snapshots.schemas import (
-    ChangeEventResponse,
+    ChangeCategory,
     DetectedChangeAnalysis,
     MonitoringRunResult,
     SnapshotResponse,
@@ -46,11 +47,28 @@ logger = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 
+#: Statuses that say a page is really gone. Any other error (rate limit, block,
+#: server failure) means the page was not read, not that its content changed.
+_PAGE_GONE_STATUSES = frozenset({404, 410})
+
+
+@dataclass(frozen=True)
+class SnapshotCapture:
+    """Result of one crawl, before anything is saved.
+
+    ``previous`` is the snapshot to compare with; None makes this a new baseline.
+    """
+
+    snapshot: CompetitorSnapshot
+    previous: CompetitorSnapshot | None
+    is_new: bool
+
+
 class SnapshotService:
-    """Crawls competitor websites and stores content snapshots.
+    """Crawls competitor websites and captures content snapshots.
 
     Duplicate prevention: if the SHA256 of (homepage_content + pricing_content)
-    matches the latest snapshot hash, the run is skipped without persisting a new row.
+    matches the latest snapshot of the same website, there is nothing new to save.
     """
 
     def __init__(
@@ -67,26 +85,18 @@ class SnapshotService:
     # Public API
     # ------------------------------------------------------------------
 
-    async def take_snapshot(
-        self, competitor_id: str
-    ) -> tuple[CompetitorSnapshot, bool]:
-        """Crawls a competitor's website and stores a new snapshot if content changed.
+    async def capture_snapshot(self, competitor_id: str) -> SnapshotCapture:
+        """Crawls a competitor's website and compares it with the latest snapshot.
 
-        Parameters
-        ----------
-        competitor_id : str
-            UUID of the competitor to snapshot.
-
-        Returns
-        -------
-        (CompetitorSnapshot, is_new: bool)
-            The snapshot (either newly created or the existing duplicate) and a
-            boolean indicating whether a new row was persisted.
+        Nothing is written: the caller saves a new snapshot together with the
+        changes found in it (``SnapshotRepository.create_with_events``).
 
         Raises
         ------
         ValueError
-            When the competitor does not exist.
+            When the competitor does not exist or its URL cannot be monitored.
+        RuntimeError
+            When neither page could be read.
         """
         log = logger.bind(competitor_id=competitor_id)
 
@@ -98,53 +108,62 @@ class SnapshotService:
         await self._validate_public_target(website)
         log.info("Taking snapshot", website=website)
 
-        # Crawl homepage
-        homepage_md = ""
-        crawl_succeeded = False
-        try:
-            result = await self.firecrawl.scrape(website)
-            homepage_md = result.get("markdown", "") or ""
-            crawl_succeeded = True
-        except Exception as exc:
-            log.warning("Homepage crawl failed", error=str(exc))
-
-        # Crawl pricing page
-        pricing_md = ""
-        try:
-            pricing_url = f"{website}/pricing"
-            result = await self.firecrawl.scrape(pricing_url)
-            pricing_md = result.get("markdown", "") or ""
-            crawl_succeeded = True
-        except Exception as exc:
-            log.warning("Pricing page crawl failed", error=str(exc))
-
-        if not crawl_succeeded:
+        homepage_md = await self._read_page(website)
+        pricing_md = await self._read_page(f"{website}/pricing")
+        if homepage_md is None and pricing_md is None:
             raise RuntimeError("All competitor page crawls failed; no snapshot was recorded")
 
-        # Compute content hash
-        raw = (homepage_md + pricing_md).encode("utf-8")
+        previous = await self.snapshot_repo.get_latest_by_competitor(competitor_id)
+        if previous and previous.source_url and previous.source_url != website:
+            log.info("Website address changed — starting a new baseline")
+            previous = None
+
+        # A page that could not be read keeps its last known content, so it is
+        # compared the next time it loads instead of being reported as removed.
+        if previous:
+            if homepage_md is None:
+                homepage_md = previous.homepage_content
+            if pricing_md is None:
+                pricing_md = previous.pricing_content
+
+        raw = ((homepage_md or "") + (pricing_md or "")).encode("utf-8")
         content_hash = hashlib.sha256(raw).hexdigest()
 
-        # Duplicate detection
-        is_duplicate = await self.snapshot_repo.exists_with_hash(competitor_id, content_hash)
-        if is_duplicate:
+        # Only the latest snapshot counts: a page that goes back to an older
+        # version has changed too.
+        if previous and previous.content_hash == content_hash:
             log.info("Snapshot skipped — content unchanged", content_hash=content_hash[:12])
-            existing = await self.snapshot_repo.get_latest_by_competitor(competitor_id)
-            # Return the latest snapshot if hash matches (should always exist)
-            if existing:
-                return existing, False
+            return SnapshotCapture(snapshot=previous, previous=previous, is_new=False)
 
-        # Persist new snapshot
         snapshot = CompetitorSnapshot(
             id=str(uuid.uuid4()),
             competitor_id=competitor_id,
+            source_url=website,
             content_hash=content_hash,
-            homepage_content=homepage_md or None,
-            pricing_content=pricing_md or None,
+            homepage_content=homepage_md,
+            pricing_content=pricing_md,
         )
-        snapshot = await self.snapshot_repo.create(snapshot)
-        log.info("Snapshot created", snapshot_id=snapshot.id, hash=content_hash[:12])
-        return snapshot, True
+        return SnapshotCapture(snapshot=snapshot, previous=previous, is_new=True)
+
+    async def _read_page(self, url: str) -> str | None:
+        """Returns a page's markdown, or None when the page could not be read."""
+        log = logger.bind(page_url=url)
+        try:
+            result = await self.firecrawl.scrape(url)
+        except Exception as exc:
+            log.warning("Page crawl failed", error=str(exc))
+            return None
+
+        status = result.get("status_code")
+        if isinstance(status, int) and status >= 400 and status not in _PAGE_GONE_STATUSES:
+            log.warning("Page returned an error", status_code=status)
+            return None
+
+        markdown = result.get("markdown") or ""
+        if not markdown.strip():
+            log.warning("Page crawl returned no content")
+            return None
+        return markdown
 
     @staticmethod
     async def _validate_public_target(url: str) -> None:
@@ -187,7 +206,7 @@ class SnapshotService:
 
 
 class ChangeDetector:
-    """Diffs two consecutive competitor snapshots and records detected changes.
+    """Diffs two consecutive competitor snapshots and describes what changed.
 
     Uses a simple line-diff to find added/removed content, then invokes
     GeminiClient to classify changes and assess business impact.
@@ -196,30 +215,23 @@ class ChangeDetector:
                        Product | Documentation
     """
 
-    def __init__(
-        self,
-        change_event_repository: ChangeEventRepository,
-        gemini_client: GeminiClient | None = None,
-    ) -> None:
-        self.event_repo = change_event_repository
+    def __init__(self, gemini_client: GeminiClient | None = None) -> None:
         self.gemini = gemini_client or GeminiClient()
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    async def detect_and_record_changes(
+    async def detect_changes(
         self,
         competitor_id: str,
         previous_snapshot: CompetitorSnapshot,
         new_snapshot: CompetitorSnapshot,
     ) -> list[ChangeEvent]:
-        """Diffs the two snapshots, classifies changes with Gemini, and persists events.
+        """Diffs the two snapshots and returns the change events, not yet saved.
 
-        Returns
-        -------
-        list[ChangeEvent]
-            The persisted ChangeEvent rows (may be empty if no significant changes).
+        If Gemini cannot classify the diff, one event per changed page is
+        returned with the raw text, so a change is never lost.
         """
         log = logger.bind(
             competitor_id=competitor_id,
@@ -227,77 +239,95 @@ class ChangeDetector:
             new_id=new_snapshot.id,
         )
 
-        homepage_diff = self._compute_diff(
-            previous_snapshot.homepage_content or "",
-            new_snapshot.homepage_content or "",
-            label="homepage",
-        )
-        pricing_diff = self._compute_diff(
-            previous_snapshot.pricing_content or "",
-            new_snapshot.pricing_content or "",
-            label="pricing",
-        )
+        diffs: dict[ChangeCategory, tuple[list[str], list[str]]] = {}
+        for category, old, new in (
+            ("Homepage", previous_snapshot.homepage_content, new_snapshot.homepage_content),
+            ("Pricing", previous_snapshot.pricing_content, new_snapshot.pricing_content),
+        ):
+            # None means the page has never been read, so there is nothing to compare.
+            if old is None or new is None:
+                continue
+            added, removed = self._diff_lines(old, new)
+            if added or removed:
+                diffs[category] = (added, removed)
 
-        combined_diff = "\n\n".join(filter(None, [homepage_diff, pricing_diff]))
-        if not combined_diff.strip():
+        if not diffs:
             log.info("No textual diff detected between snapshots")
             return []
 
-        # Gemini classification
         analysis = await self._classify_with_gemini(
             competitor_id=competitor_id,
-            diff_text=combined_diff,
+            diff_text="\n\n".join(
+                self._format_diff(category, added, removed)
+                for category, (added, removed) in diffs.items()
+            ),
         )
-        if not analysis:
-            log.warning("Gemini classification returned no result — skipping event creation")
-            return []
+        if analysis is None:
+            log.warning("Recording changes without an AI summary", pages=list(diffs))
+            return [
+                self._make_event(
+                    new_snapshot,
+                    category=category,
+                    summary=f"The {category.lower()} page changed. No AI summary was available.",
+                    added_content=self._excerpt(added),
+                    removed_content=self._excerpt(removed),
+                    impact_score="Medium",
+                )
+                for category, (added, removed) in diffs.items()
+            ]
 
         log.info(
             "Changes classified",
             categories=analysis.categories,
             impact=analysis.impact_score,
         )
-
-        # Create one ChangeEvent per detected category
-        events: list[ChangeEvent] = []
-        for category in analysis.categories:
-            event = ChangeEvent(
-                id=str(uuid.uuid4()),
-                competitor_id=competitor_id,
-                snapshot_id=new_snapshot.id,
+        return [
+            self._make_event(
+                new_snapshot,
                 category=category,
                 summary=analysis.summary,
                 added_content=analysis.added_highlights,
                 removed_content=analysis.removed_highlights,
                 impact_score=analysis.impact_score,
             )
-            events.append(event)
-
-        if events:
-            events = await self.event_repo.bulk_create(events)
-            log.info("Change events persisted", count=len(events))
-
-        return events
+            for category in analysis.categories
+        ]
 
     # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
 
-    def _compute_diff(self, old: str, new: str, label: str) -> str:
-        """Returns a compact unified-style diff string between two texts.
+    @staticmethod
+    def _make_event(snapshot: CompetitorSnapshot, **fields: str | None) -> ChangeEvent:
+        return ChangeEvent(
+            id=str(uuid.uuid4()),
+            competitor_id=snapshot.competitor_id,
+            snapshot_id=snapshot.id,
+            **fields,
+        )
 
-        Only added (+) and removed (-) lines are included. Unchanged lines
-        are omitted to keep the prompt concise.
-        """
+    @staticmethod
+    def _excerpt(lines: list[str], limit: int = 20) -> str | None:
+        """Joins the first lines of a diff for display, noting how many were left out."""
+        if not lines:
+            return None
+        shown = lines[:limit]
+        if len(lines) > limit:
+            shown.append(f"… and {len(lines) - limit} more lines")
+        return "\n".join(shown)
+
+    @staticmethod
+    def _diff_lines(old: str, new: str) -> tuple[list[str], list[str]]:
+        """Returns the non-blank lines that were added and removed."""
         old_lines = set(old.splitlines())
         new_lines = set(new.splitlines())
-
         added = [line for line in new.splitlines() if line not in old_lines and line.strip()]
         removed = [line for line in old.splitlines() if line not in new_lines and line.strip()]
+        return added, removed
 
-        if not added and not removed:
-            return ""
-
+    @staticmethod
+    def _format_diff(label: str, added: list[str], removed: list[str]) -> str:
+        """Returns a compact diff for the prompt; unchanged lines are left out."""
         parts = [f"=== {label.upper()} CHANGES ==="]
         if added:
             parts.append("ADDED:")
@@ -305,7 +335,6 @@ class ChangeDetector:
         if removed:
             parts.append("REMOVED:")
             parts.extend(f"- {line}" for line in removed[:100])
-
         return "\n".join(parts)
 
     async def _classify_with_gemini(
@@ -419,7 +448,8 @@ class TimelineService:
             )
 
         # Sort by timestamp descending, take `limit` most recent
-        items.sort(key=lambda x: x.created_at, reverse=True)
+        # A change and its snapshot share a timestamp; the change is listed above it.
+        items.sort(key=lambda x: (x.created_at, x.event_type == "change"), reverse=True)
         items = items[:limit]
 
         return TimelineResponse(
@@ -427,53 +457,6 @@ class TimelineService:
             items=items,
             total=len(items),
         )
-
-    # ------------------------------------------------------------------
-    # Monitoring run orchestration
-    # ------------------------------------------------------------------
-
-    async def run_monitoring_for_competitor(
-        self,
-        competitor_id: str,
-        snapshot_service: SnapshotService,
-        change_detector: ChangeDetector,
-    ) -> dict:
-        """Runs the full snapshot + change detection pipeline for a single competitor.
-
-        Returns a summary dict with snapshot_id and change_count.
-        """
-        log = logger.bind(competitor_id=competitor_id)
-        try:
-            snapshot, is_new = await snapshot_service.take_snapshot(competitor_id)
-            if not is_new:
-                return {"competitor_id": competitor_id, "skipped": True, "reason": "no_change"}
-
-            # Get the previous snapshot for diffing
-            previous = await self.snapshot_repo.get_previous_by_competitor(
-                competitor_id, snapshot.id
-            )
-
-            change_count = 0
-            if previous:
-                events = await change_detector.detect_and_record_changes(
-                    competitor_id=competitor_id,
-                    previous_snapshot=previous,
-                    new_snapshot=snapshot,
-                )
-                change_count = len(events)
-            else:
-                log.info("First snapshot for competitor — no previous to diff against")
-
-            return {
-                "competitor_id": competitor_id,
-                "snapshot_id": snapshot.id,
-                "change_count": change_count,
-                "skipped": False,
-            }
-        except Exception as exc:
-            log.error("Monitoring run failed for competitor", error=str(exc))
-            return {"competitor_id": competitor_id, "error": str(exc), "skipped": False}
-
 
 # ---------------------------------------------------------------------------
 # MonitoringService  (coordinates bulk runs, called by Celery task & API)

@@ -1,22 +1,14 @@
-'use client'
-
-import { motion } from 'framer-motion'
+const SIZES = {
+  sm: 'h-4 w-4',
+  md: 'h-6 w-6',
+}
 
 export default function LoadingSpinner({ size = 'md', className = '' }) {
-  const sizeClasses = {
-    sm: 'w-4 h-4',
-    md: 'w-8 h-8',
-    lg: 'w-12 h-12',
-    xl: 'w-16 h-16'
-  }
-
   return (
-    <div className={`flex items-center justify-center ${className}`}>
-      <motion.div
-        className={`${sizeClasses[size]} border-2 border-primary-200 border-t-primary-600 rounded-full`}
-        animate={{ rotate: 360 }}
-        transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+    <span role="status" aria-label="Loading" className={`flex items-center justify-center ${className}`}>
+      <span
+        className={`${SIZES[size]} animate-spin rounded-full border-2 border-current border-t-transparent`}
       />
-    </div>
+    </span>
   )
 }

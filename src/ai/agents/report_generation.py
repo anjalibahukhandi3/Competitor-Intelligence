@@ -33,10 +33,10 @@ class ReportGenerationAgent(
             "competitor_id": input.competitor_id,
             "competitor_name": input.competitor_name,
             "competitor_url": input.competitor_url,
-            "research": input.research.model_dump(),
-            "news": input.news.model_dump(mode="json"),
-            "pricing": input.pricing.model_dump(),
-            "hiring": input.hiring.model_dump(mode="json"),
+            "research": input.research and input.research.model_dump(),
+            "news": input.news and input.news.model_dump(mode="json"),
+            "pricing": input.pricing and input.pricing.model_dump(),
+            "hiring": input.hiring and input.hiring.model_dump(mode="json"),
         }
 
         signals_json = json.dumps(aggregated_signals, indent=2, default=str)
@@ -54,7 +54,8 @@ class ReportGenerationAgent(
             f"4. Pricing Analysis narrative\n"
             f"5. Product & Feature Analysis narrative\n"
             f"6. Market Positioning assessment narrative\n"
-            f"7. Raw AI Response payload preserving the JSON signals."
+            f"7. Three to five recommended actions, each citing the specific finding behind it\n\n"
+            f"A signal that is null could not be collected. Do not guess at it or treat it as a finding."
         )
 
         system_prompt = (
@@ -68,8 +69,16 @@ class ReportGenerationAgent(
             system_prompt=system_prompt,
         )
 
-        # Ensure raw_ai_response is populated if LLM returns empty for it
-        if not output.raw_ai_response or len(output.raw_ai_response) < 10:
-            output.raw_ai_response = signals_json
+        # Store the validated signals themselves, never the model's copy of them:
+        # the PDF reads its pricing, news and hiring sections from this JSON.
+        output.raw_ai_response = json.dumps(
+            {
+                **aggregated_signals,
+                "swot": output.swot.model_dump(),
+                "recommendations": [rec.model_dump() for rec in output.recommendations],
+            },
+            indent=2,
+            default=str,
+        )
 
         return output

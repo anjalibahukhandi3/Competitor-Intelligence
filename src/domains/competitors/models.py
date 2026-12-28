@@ -1,12 +1,17 @@
 """Competitor domain — SQLAlchemy 2.0 declarative model."""
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 import uuid
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
+
+if TYPE_CHECKING:
+    from src.domains.reports.models import Report
+    from src.domains.users.models import User
 
 
 class Competitor(Base):

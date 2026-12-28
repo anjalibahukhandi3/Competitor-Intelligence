@@ -3,6 +3,10 @@ from urllib.parse import urlsplit
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+#: ENV values treated as local development; anything else gets production rules.
+DEVELOPMENT_ENVS = frozenset({"development", "dev", "local"})
+
+
 class BaseAppSettings(BaseSettings):
     """Shared base settings class that reads from .env."""
     model_config = SettingsConfigDict(
@@ -35,14 +39,8 @@ class RedisSettings(BaseAppSettings):
 class AISettings(BaseAppSettings):
     """Google Gemini & Agent configuration variables."""
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-2.0-flash", alias="GEMINI_MODEL")
+    gemini_model: str = Field(default="gemini-3.6-flash", alias="GEMINI_MODEL")
     agent_temperature: float = Field(default=0.2, alias="AGENT_TEMPERATURE")
-    
-    # MCP server configurations
-    firecrawl_mcp_server_command: str = Field(default="npx", alias="FIRECRAWL_MCP_SERVER_COMMAND")
-    firecrawl_mcp_server_args: str = Field(default="-y,@modelcontextprotocol/server-firecrawl", alias="FIRECRAWL_MCP_SERVER_ARGS")
-    tavily_mcp_server_command: str = Field(default="npx", alias="TAVILY_MCP_SERVER_COMMAND")
-    tavily_mcp_server_args: str = Field(default="-y,@modelcontextprotocol/server-tavily", alias="TAVILY_MCP_SERVER_ARGS")
 
 class ExternalApiSettings(BaseAppSettings):
     """APIs for intelligence gathering."""
@@ -69,10 +67,14 @@ class Settings(BaseAppSettings):
     ai: AISettings = Field(default_factory=AISettings)
     external: ExternalApiSettings = Field(default_factory=ExternalApiSettings)
 
+    @property
+    def is_development(self) -> bool:
+        return self.env.lower() in DEVELOPMENT_ENVS
+
     @model_validator(mode="after")
     def validate_deployment_secrets(self):
         """Reject unsafe configuration when running outside development."""
-        if self.env.lower() not in {"development", "dev", "local"}:
+        if not self.is_development:
             key = self.security.secret_key
             lowered_key = key.strip().lower()
             if (

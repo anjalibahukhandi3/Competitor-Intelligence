@@ -14,15 +14,18 @@ Design decisions
 - WeasyPrint is imported lazily inside generate_pdf() to keep module-level
   startup safe in environments where GTK/Pango C-libraries are absent.
   This also allows tests to patch ``src.core.pdf.generator.HTML`` cleanly.
-- Fallback binary PDF written when WeasyPrint raises OSError so the pipeline
-  does not crash on bare Windows development machines.
+- When WeasyPrint cannot run (e.g. Pango is missing on Windows) a plain but
+  readable backup PDF is written with reportlab and an error is logged. If that
+  fails too, PDFGenerationError is raised: a blank PDF is never saved.
 """
 
 from __future__ import annotations
 
 import json
-import os
+import re
 from datetime import UTC, datetime
+from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,6 +34,7 @@ import structlog
 from jinja2 import Environment, FileSystemLoader
 
 from src.domains.reports.models import Report
+from src.exceptions import AppException
 
 logger = structlog.get_logger(__name__)
 
@@ -75,6 +79,83 @@ def _to_namespace(obj: Any) -> Any:
     return obj
 
 
+class PDFGenerationError(AppException):
+    """Raised when no readable PDF could be produced for a report."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=500)
+
+
+_BULLET_PREFIX = re.compile(r"^\s*(?:[•*\-–]\s+|•)")
+
+
+def _to_list(value: Any) -> list[str]:
+    """Normalises a list or multi-line string into clean bullet texts."""
+    if not value:
+        return []
+    lines = value if isinstance(value, list) else str(value).splitlines()
+    cleaned = (_BULLET_PREFIX.sub("", str(line)).strip() for line in lines if line)
+    return [line for line in cleaned if line]
+
+
+def _shorten(text: str, limit: int = 160) -> str:
+    """Cuts text at a word boundary, adding an ellipsis only when it was cut."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…"
+
+
+def _format_date(value: Any) -> str:
+    """Formats ISO date strings and datetimes; other text is returned unchanged."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return value
+    return value.strftime("%B %d, %Y") if isinstance(value, datetime) else ""
+
+
+class _BlockExtractor(HTMLParser):
+    """Collects the text of rendered HTML as (tag, text) blocks for the backup PDF."""
+
+    _SKIP = {"script", "style", "title"}
+    _BLOCKS = {"h1", "h2", "h3", "h4", "p", "li", "div", "tr"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.blocks: list[tuple[str, str]] = []
+        self._tag = "p"
+        self._parts: list[str] = []
+        self._skipping = False
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in self._SKIP:
+            self._skipping = True
+        elif tag in self._BLOCKS:
+            self.flush()
+            self._tag = tag
+        elif tag in {"td", "th"} and self._parts:
+            self._parts.append(" | ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._SKIP:
+            self._skipping = False
+        elif tag in self._BLOCKS:
+            self.flush()
+
+    def handle_data(self, data: str) -> None:
+        if not self._skipping:
+            self._parts.append(data)
+
+    def flush(self) -> None:
+        text = " ".join("".join(self._parts).split()).strip(" |")
+        if text:
+            self.blocks.append((self._tag, text))
+        self._parts = []
+        self._tag = "p"
+
+
 class PDFReportGenerator:
     """Generates professional PDF reports from Report ORM models."""
 
@@ -84,6 +165,7 @@ class PDFReportGenerator:
             loader=FileSystemLoader(str(self.templates_dir)),
             autoescape=True,
         )
+        self.env.filters["format_date"] = _format_date
         self._css_path = self.templates_dir / "styles.css"
 
     def _load_css(self) -> str:
@@ -113,30 +195,32 @@ class PDFReportGenerator:
                 if isinstance(parsed, dict):
                     raw_data = parsed
             except Exception as exc:
-                logger.debug("Failed to parse raw_ai_response JSON", error=str(exc))
+                logger.warning(
+                    "Failed to parse raw_ai_response JSON — structured sections will be empty",
+                    report_id=report.id,
+                    error=str(exc),
+                )
 
         # SWOT parsing
         swot_data = raw_data.get("swot") or {}
         if not isinstance(swot_data, dict):
             swot_data = {}
 
-        def _split_lines(val: str | None) -> list[str]:
-            if not val:
-                return []
-            lines = [line.strip("- *").strip() for line in val.splitlines() if line.strip()]
-            return lines if lines else [val]
-
-        strengths_list = swot_data.get("strengths") or _split_lines(report.strengths)
-        weaknesses_list = swot_data.get("weaknesses") or _split_lines(report.weaknesses)
-        opportunities_list = swot_data.get("opportunities") or _split_lines(report.opportunities)
-        threats_list = swot_data.get("threats") or _split_lines(report.threats)
-
         swot = SimpleNamespace(
-            strengths=strengths_list,
-            weaknesses=weaknesses_list,
-            opportunities=opportunities_list,
-            threats=threats_list,
+            **{
+                part: _to_list(swot_data.get(part)) or _to_list(getattr(report, part))
+                for part in ("strengths", "weaknesses", "opportunities", "threats")
+            }
         )
+
+        raw_recommendations = raw_data.get("recommendations")
+        recommendations = [
+            SimpleNamespace(
+                title=item.get("title") or "", description=item.get("description") or ""
+            )
+            for item in (raw_recommendations if isinstance(raw_recommendations, list) else [])
+            if isinstance(item, dict) and (item.get("title") or item.get("description"))
+        ]
 
         # Convert raw agent output dicts into SimpleNamespace trees for clean
         # Jinja2 dot-notation access (avoids dict.items() method collision).
@@ -155,11 +239,7 @@ class PDFReportGenerator:
                 impact_score=getattr(change, "impact_score", None) or "Medium",
                 added_content=getattr(change, "added_content", None),
                 removed_content=getattr(change, "removed_content", None),
-                created_at=(
-                    change.created_at.strftime("%B %d, %Y")
-                    if isinstance(getattr(change, "created_at", None), datetime)
-                    else ""
-                ),
+                created_at=_format_date(getattr(change, "created_at", None)),
             )
             for change in (changes or [])
         ]
@@ -173,10 +253,6 @@ class PDFReportGenerator:
             "market_position": report.market_position or "",
             "pricing_analysis": report.pricing_analysis or "",
             "feature_analysis": report.feature_analysis or "",
-            "strengths": report.strengths or "",
-            "weaknesses": report.weaknesses or "",
-            "opportunities": report.opportunities or "",
-            "threats": report.threats or "",
             "swot": swot,
             "research": research,
             "news": news,
@@ -184,44 +260,14 @@ class PDFReportGenerator:
             "hiring": hiring,
             "changes": changes_list,
             "key_takeaways": [
-                SimpleNamespace(
-                    title="Market Positioning",
-                    description=(
-                        report.market_position[:120] + "..."
-                        if report.market_position
-                        else "Strong product alignment."
-                    ),
-                ),
-                SimpleNamespace(
-                    title="Pricing Structure",
-                    description=(
-                        report.pricing_analysis[:120] + "..."
-                        if report.pricing_analysis
-                        else "Competitive subscription model."
-                    ),
-                ),
-            ],
-            "feature_points": [
-                SimpleNamespace(
-                    name="Core Product Features",
-                    offering=report.feature_analysis or "Standard capability",
-                    impact="High Market Relevance",
+                SimpleNamespace(title=title, description=_shorten(text))
+                for title, text in (
+                    ("Market Positioning", report.market_position),
+                    ("Pricing Structure", report.pricing_analysis),
                 )
+                if text
             ],
-            "recommendations": [
-                SimpleNamespace(
-                    title="Differentiate Value Proposition",
-                    description=f"Highlight core performance advantages over {competitor_name}.",
-                ),
-                SimpleNamespace(
-                    title="Optimize Pricing Tiers",
-                    description="Structure flexible pricing plans targeting underserved segments.",
-                ),
-                SimpleNamespace(
-                    title="Monitor Feature Roadmap",
-                    description=f"Accelerate key feature developments where {competitor_name} is expanding.",
-                ),
-            ],
+            "recommendations": recommendations,
         }
 
     def generate_html(self, report: Report, changes: list[Any] | None = None) -> str:
@@ -255,12 +301,20 @@ class PDFReportGenerator:
         -------
         str
             File path string to the generated PDF document (forward-slash delimited).
+
+        Raises
+        ------
+        PDFGenerationError
+            Neither WeasyPrint nor the reportlab backup could produce a PDF.
         """
         out_dir = Path(output_dir) if output_dir else DEFAULT_OUTPUT_DIR
         out_dir.mkdir(parents=True, exist_ok=True)
 
         filename = f"report_{report.id}.pdf"
         file_path = out_dir / filename
+        # Written under a temporary name first, so a failed run never leaves a
+        # broken file behind or damages an existing PDF.
+        temp_path = out_dir / f"{filename}.tmp"
 
         html_content = self.generate_html(report, changes=changes)
 
@@ -269,129 +323,60 @@ class PDFReportGenerator:
         weasyprint_html = _try_load_weasyprint()
 
         try:
-            if weasyprint_html is None:
-                raise OSError("WeasyPrint HTML class unavailable (missing GTK libraries)")
-            weasyprint_html(string=html_content).write_pdf(target=str(file_path))
-            logger.info("PDF report successfully generated via WeasyPrint", pdf_path=str(file_path))
-        except (OSError, Exception) as exc:
-            # Fallback for environments missing GTK/Pango (e.g. bare Windows dev machines)
-            logger.warning(
-                "WeasyPrint native rendering unavailable — writing fallback PDF document",
-                error=str(exc),
-            )
-            self._write_fallback_pdf(file_path=file_path, html_content=html_content)
+            try:
+                if weasyprint_html is None:
+                    raise OSError("WeasyPrint could not load (is Pango installed?)")
+                weasyprint_html(string=html_content).write_pdf(target=str(temp_path))
+                logger.info("PDF report generated via WeasyPrint", pdf_path=str(file_path))
+            except Exception as exc:  # noqa: BLE001 - any failure falls back to the plain PDF
+                logger.error(
+                    "WeasyPrint failed — writing plain backup PDF without the report design",
+                    report_id=report.id,
+                    error=str(exc),
+                )
+                self._write_fallback_pdf(file_path=temp_path, html_content=html_content)
+            temp_path.replace(file_path)
+        except Exception as exc:
+            raise PDFGenerationError(
+                f"Could not generate a PDF for report {report.id}: {exc}"
+            ) from exc
+        finally:
+            temp_path.unlink(missing_ok=True)
 
         return str(file_path).replace("\\", "/")
 
     def _write_fallback_pdf(self, file_path: Path, html_content: str) -> None:
-        """Generates a professional PDF using reportlab with charts and figures."""
-        try:
-            from reportlab.lib.pagesizes import letter
-            from reportlab.lib.units import inch
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-            from reportlab.lib.enums import TA_CENTER, TA_LEFT
-            from reportlab.platypus import (
-                SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-                PageBreak,
-            )
-            from reportlab.lib import colors
-            from reportlab.lib.colors import HexColor
-        except ImportError:
-            pdf_bytes = (
-                b"%PDF-1.4\n"
-                b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-                b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-                b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << >> >>\nendobj\n"
-                b"4 0 obj\n<< /Length 50 >>\nstream\n"
-                b"BT /F1 12 Tf 50 700 TD (Competitor Intelligence PDF Report) Tj ET\n"
-                b"endstream\nendobj\n"
-                b"xref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n"
-                b"0000000115 00000 n \n0000000222 00000 n \n"
-                b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n323\n%%EOF\n"
-            )
-            file_path.write_bytes(pdf_bytes)
-            return
+        """Writes the report text as a plain PDF with reportlab (no design or tables)."""
+        from reportlab.lib.pagesizes import A4  # noqa: PLC0415
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet  # noqa: PLC0415
+        from reportlab.platypus import Paragraph, SimpleDocTemplate  # noqa: PLC0415
 
-        from html.parser import HTMLParser
+        base = getSampleStyleSheet()
+        body = ParagraphStyle("Body", parent=base["BodyText"], fontSize=10, leading=14)
+        styles = {
+            "h1": base["Title"],
+            "h2": base["Heading2"],
+            "h3": base["Heading3"],
+            "h4": base["Heading4"],
+            "li": ParagraphStyle("Item", parent=body, leftIndent=14, bulletIndent=4),
+        }
 
-        class _TextExtractor(HTMLParser):
-            def __init__(self):
-                super().__init__()
-                self.texts = []
-                self._skip_tags = {'script', 'style', 'head', 'meta', 'link'}
-                self._skip = False
-
-            def handle_starttag(self, tag, attrs):
-                if tag.lower() in self._skip_tags:
-                    self._skip = True
-
-            def handle_endtag(self, tag):
-                if tag.lower() in self._skip_tags:
-                    self._skip = False
-
-            def handle_data(self, data):
-                if not self._skip:
-                    t = data.strip()
-                    if t:
-                        self.texts.append(t)
-
-        parser = _TextExtractor()
+        parser = _BlockExtractor()
         parser.feed(html_content)
-        all_text = parser.texts
+        parser.close()
+        parser.flush()
 
-        doc = SimpleDocTemplate(
+        # Text is escaped because reportlab parses paragraph text as markup.
+        story = [
+            Paragraph(escape(text), styles.get(tag, body), bulletText="•" if tag == "li" else None)
+            for tag, text in parser.blocks
+        ]
+        SimpleDocTemplate(
             str(file_path),
-            pagesize=letter,
+            pagesize=A4,
             rightMargin=50,
             leftMargin=50,
             topMargin=50,
             bottomMargin=50,
-        )
-
-        styles = getSampleStyleSheet()
-        title_style = ParagraphStyle(
-            'CustomTitle',
-            parent=styles['Heading1'],
-            fontSize=22,
-            spaceAfter=20,
-            alignment=TA_CENTER,
-        )
-        heading_style = ParagraphStyle(
-            'CustomHeading',
-            parent=styles['Heading2'],
-            fontSize=14,
-            spaceBefore=16,
-            spaceAfter=8,
-        )
-        body_style = ParagraphStyle(
-            'CustomBody',
-            parent=styles['BodyText'],
-            fontSize=10,
-            spaceAfter=8,
-            leading=14,
-        )
-        bullet_style = ParagraphStyle(
-            'CustomBullet',
-            parent=styles['BodyText'],
-            fontSize=10,
-            leftIndent=20,
-            spaceAfter=4,
-            leading=14,
-        )
-
-        story = []
-        story.append(Paragraph("Competitor Intelligence Report", title_style))
-        story.append(Spacer(1, 10))
-
-        for i, text in enumerate(all_text):
-            if i == 0:
-                continue
-            if len(text) > 200:
-                story.append(Paragraph(text, body_style))
-            elif text.isupper() and len(text) < 60:
-                story.append(Paragraph(text, heading_style))
-            else:
-                story.append(Paragraph(text, bullet_style))
-
-        doc.build(story)
-        logger.info("PDF report generated via reportlab fallback", pdf_path=str(file_path))
+        ).build(story)
+        logger.info("Backup PDF written via reportlab")

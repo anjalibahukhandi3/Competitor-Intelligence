@@ -9,6 +9,7 @@ import structlog
 
 from src.ai.exceptions import AIConfigurationException, TavilyException
 from src.config import settings
+from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
 
 logger = structlog.get_logger(__name__)
 
@@ -21,9 +22,6 @@ class TavilyClient:
     def __init__(self, api_key: str | None = None, timeout: float = 30.0) -> None:
         self.api_key = api_key or settings.external.tavily_api_key
         self.timeout = timeout
-
-    def _is_key_valid(self) -> bool:
-        return bool(self.api_key and not self.api_key.startswith("your_"))
 
     async def search(
         self,
@@ -52,7 +50,7 @@ class TavilyClient:
         """
         log = logger.bind(query=query, client="TavilyClient")
 
-        if not self._is_key_valid():
+        if not is_api_key_configured(self.api_key):
             log.warning("Tavily API key is missing or default placeholder")
             raise AIConfigurationException("Tavily API key is not configured.")
 
@@ -102,7 +100,7 @@ class TavilyClient:
                         duration_ms=duration_ms,
                     )
 
-                    if response.status_code in (429, 500, 502, 503, 504) and attempt < retries:
+                    if response.status_code in RETRYABLE_STATUS_CODES and attempt < retries:
                         await asyncio.sleep(2 ** attempt)
                         continue
 

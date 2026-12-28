@@ -84,20 +84,3 @@ class CompetitorService:
         competitor = await self.get_competitor(competitor_id, user_id)
         await self.repository.delete(competitor)
         return True
-
-    async def activate_competitor(
-        self, competitor_id: str, user_id: str
-    ) -> Competitor:
-        """Activates automated tracking for a competitor."""
-        competitor = await self.get_competitor(competitor_id, user_id)
-        competitor.is_active = True
-        return await self.repository.update(competitor)
-
-    async def deactivate_competitor(
-        self, competitor_id: str, user_id: str
-    ) -> Competitor:
-        """Deactivates automated tracking for a competitor."""
-        competitor = await self.get_competitor(competitor_id, user_id)
-        competitor.is_active = False
-        return await self.repository.update(competitor)
-

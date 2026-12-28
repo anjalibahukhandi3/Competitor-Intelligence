@@ -4,18 +4,19 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
+def _fits_bcrypt_limit(value: str) -> str:
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("Password must be at most 72 UTF-8 bytes")
+    return value
+
+
 class UserCreate(BaseModel):
     """Schema for user registration requests."""
 
     email: EmailStr
     password: str = Field(..., min_length=8, description="User password (min 8 characters)")
 
-    @field_validator("password")
-    @classmethod
-    def password_fits_hash_algorithm(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Password must be at most 72 UTF-8 bytes")
-        return value
+    _password_length = field_validator("password")(_fits_bcrypt_limit)
 
 
 class UserLogin(BaseModel):
@@ -24,12 +25,7 @@ class UserLogin(BaseModel):
     email: EmailStr
     password: str
 
-    @field_validator("password")
-    @classmethod
-    def password_fits_hash_algorithm(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Password must be at most 72 UTF-8 bytes")
-        return value
+    _password_length = field_validator("password")(_fits_bcrypt_limit)
 
 
 class UserResponse(BaseModel):
@@ -48,11 +44,3 @@ class TokenResponse(BaseModel):
 
     access_token: str
     token_type: str = "bearer"
-
-
-class TokenPayload(BaseModel):
-    """Schema for decoded JWT token payload structure."""
-
-    sub: str | None = None
-    exp: int | None = None
-

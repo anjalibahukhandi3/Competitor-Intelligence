@@ -43,8 +43,12 @@ from src.ai.schemas import (
     ResearchAgentInput,
 )
 from src.domains.reports.repositories import ReportRepository
+from src.exceptions import AIExecutionException
 
 logger = structlog.get_logger(__name__)
+
+#: What each parallel agent contributes, in the order the agents are run.
+SIGNAL_LABELS = ("website overview", "recent news", "pricing", "hiring")
 
 
 class IntelligenceOrchestrator:
@@ -92,6 +96,9 @@ class IntelligenceOrchestrator:
         ------
         ValueError
             If the report_id does not exist in the database.
+        AIExecutionException
+            If no source could be used. When only some fail, the report is
+            written from the rest and says what is missing.
         RuntimeError
             If the associated competitor record is missing (data integrity issue).
         """
@@ -135,12 +142,31 @@ class IntelligenceOrchestrator:
         # ----------------------------------------------------------------
         self._log.info("Running parallel agents")
 
-        research_result, news_result, pricing_result, hiring_result = await asyncio.gather(
+        outcomes = await asyncio.gather(
             self._research_agent.run(research_input),
             self._news_agent.run(news_input),
             self._pricing_agent.run(pricing_input),
             self._hiring_agent.run(hiring_input),
+            return_exceptions=True,
         )
+        failures = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
+        for failure in failures:
+            # Only a source that could not be used may be left out of the report.
+            if not isinstance(failure, AIExecutionException):
+                raise failure
+        if len(failures) == len(outcomes):
+            raise failures[0]
+
+        research_result, news_result, pricing_result, hiring_result = (
+            None if isinstance(outcome, BaseException) else outcome for outcome in outcomes
+        )
+        missing = [
+            label
+            for label, outcome in zip(SIGNAL_LABELS, outcomes, strict=True)
+            if isinstance(outcome, BaseException)
+        ]
+        if missing:
+            self._log.warning("Continuing without some signals", missing=missing)
 
         self._log.info("Parallel agents completed")
 
@@ -159,6 +185,18 @@ class IntelligenceOrchestrator:
 
         report_output = await self._report_agent.run(report_input)
         self._log.info("Report generation agent completed")
+
+        # Stated by the application, not left to the model, so it is always there.
+        if missing:
+            report_output.summary = (
+                f"{report_output.summary.rstrip()}\n\n"
+                f"Not included in this report: {', '.join(missing)}. "
+                "This information could not be collected."
+            )
+        if pricing_result is None:
+            report_output.pricing_analysis = (
+                "Pricing information could not be collected for this report."
+            )
 
         # ----------------------------------------------------------------
         # Step 5: Persist all result fields to the Report row

@@ -3,9 +3,23 @@
 import { useState, useEffect } from 'react'
 import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
-import { Building2, Globe, Tag, Flag, AlignLeft } from 'lucide-react'
+import Field from '@/components/forms/Field'
+import InputField from '@/components/forms/InputField'
 import { competitorsApi } from '@/services/api'
 import toast from 'react-hot-toast'
+
+const EMPTY_FORM = {
+  company_name: '',
+  website: '',
+  industry: '',
+  country: '',
+  description: '',
+}
+
+const withProtocol = (url) => {
+  const trimmed = url.trim()
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+}
 
 export default function CompetitorModal({
   isOpen,
@@ -15,13 +29,7 @@ export default function CompetitorModal({
 }) {
   const isEditing = Boolean(competitor?.id)
 
-  const [formData, setFormData] = useState({
-    company_name: '',
-    website: '',
-    industry: '',
-    country: '',
-    description: '',
-  })
+  const [formData, setFormData] = useState(EMPTY_FORM)
 
   const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(false)
@@ -37,13 +45,7 @@ export default function CompetitorModal({
         description: competitor.description || '',
       })
     } else {
-      setFormData({
-        company_name: '',
-        website: '',
-        industry: '',
-        country: '',
-        description: '',
-      })
+      setFormData(EMPTY_FORM)
     }
     setErrors({})
   }, [competitor, isOpen])
@@ -57,16 +59,12 @@ export default function CompetitorModal({
     }
 
     if (!formData.website.trim()) {
-      errs.website = 'Website URL is required'
+      errs.website = 'Website is required'
     } else {
-      let rawUrl = formData.website.trim()
-      if (!/^https?:\/\//i.test(rawUrl)) {
-        rawUrl = 'https://' + rawUrl
-      }
       try {
-        new URL(rawUrl)
+        new URL(withProtocol(formData.website))
       } catch {
-        errs.website = 'Please enter a valid website URL'
+        errs.website = 'Enter a valid web address, such as acme.com'
       }
     }
 
@@ -88,15 +86,9 @@ export default function CompetitorModal({
 
     setLoading(true)
 
-    // Format website URL to ensure valid protocol
-    let formattedWebsite = formData.website.trim()
-    if (!/^https?:\/\//i.test(formattedWebsite)) {
-      formattedWebsite = `https://${formattedWebsite}`
-    }
-
     const payload = {
       company_name: formData.company_name.trim(),
-      website: formattedWebsite,
+      website: withProtocol(formData.website),
       industry: formData.industry.trim() || null,
       country: formData.country.trim() || null,
       description: formData.description.trim() || null,
@@ -105,23 +97,16 @@ export default function CompetitorModal({
     try {
       if (isEditing) {
         await competitorsApi.update(competitor.id, payload)
-        toast.success(`'${payload.company_name}' updated successfully!`)
+        toast.success(`${payload.company_name} updated`)
       } else {
         await competitorsApi.create(payload)
-        toast.success(`'${payload.company_name}' added to tracking!`)
+        toast.success(`${payload.company_name} added`)
       }
 
       onSuccess?.()
       onClose()
     } catch (err) {
       console.error('Error saving competitor:', err)
-      const message =
-        err.response?.data?.detail ||
-        (Array.isArray(err.response?.data?.detail)
-          ? err.response.data.detail[0]?.msg
-          : null) ||
-        'Failed to save competitor. Please try again.'
-      toast.error(message)
     } finally {
       setLoading(false)
     }
@@ -131,150 +116,69 @@ export default function CompetitorModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEditing ? 'Edit Competitor' : 'Add New Competitor'}
+      title={isEditing ? `Edit ${competitor.company_name}` : 'Add a competitor'}
       subtitle={
-        isEditing
-          ? 'Update the profile details of this competitor'
-          : 'Track a new market competitor to monitor their updates'
+        isEditing ? undefined : 'Their homepage and pricing page will be checked for changes.'
       }
-      icon={Building2}
       maxWidth="max-w-xl"
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Company Name * */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-            Company Name <span className="text-red-500">*</span>
-          </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-              <Building2 className="w-4 h-4" />
-            </div>
-            <input
-              type="text"
-              name="company_name"
-              placeholder="e.g. Acme Corp"
-              value={formData.company_name}
-              onChange={handleChange}
-              disabled={loading}
-              className={`input-field pl-10 ${
-                errors.company_name
-                  ? 'border-red-500 focus:ring-red-500/50 focus:border-red-500'
-                  : ''
-              }`}
-            />
-          </div>
-          {errors.company_name && (
-            <p className="text-xs text-red-500 mt-1">{errors.company_name}</p>
-          )}
-        </div>
-
-        {/* Website URL * */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-            Website URL <span className="text-red-500">*</span>
-          </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-              <Globe className="w-4 h-4" />
-            </div>
-            <input
-              type="text"
-              name="website"
-              placeholder="e.g. https://acme.com or acme.com"
-              value={formData.website}
-              onChange={handleChange}
-              disabled={loading}
-              className={`input-field pl-10 ${
-                errors.website
-                  ? 'border-red-500 focus:ring-red-500/50 focus:border-red-500'
-                  : ''
-              }`}
-            />
-          </div>
-          {errors.website && (
-            <p className="text-xs text-red-500 mt-1">{errors.website}</p>
-          )}
-        </div>
-
-        {/* Grid for Industry & Country */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Industry */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-              Industry
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                <Tag className="w-4 h-4" />
-              </div>
-              <input
-                type="text"
-                name="industry"
-                placeholder="e.g. SaaS, E-commerce"
-                value={formData.industry}
-                onChange={handleChange}
-                disabled={loading}
-                className="input-field pl-10"
-              />
-            </div>
-          </div>
-
-          {/* Country */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-              Country
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
-                <Flag className="w-4 h-4" />
-              </div>
-              <input
-                type="text"
-                name="country"
-                placeholder="e.g. United States"
-                value={formData.country}
-                onChange={handleChange}
-                disabled={loading}
-                className="input-field pl-10"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Description */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-            Description
-          </label>
-          <div className="relative">
-            <div className="absolute top-3 left-3 flex items-start pointer-events-none text-gray-400">
-              <AlignLeft className="w-4 h-4" />
-            </div>
+      <form onSubmit={handleSubmit} noValidate className="grid gap-5 sm:grid-cols-2">
+        <InputField
+          label="Company name"
+          name="company_name"
+          value={formData.company_name}
+          onChange={handleChange}
+          disabled={loading}
+          error={errors.company_name}
+          className="sm:col-span-2"
+        />
+        <InputField
+          label="Website"
+          name="website"
+          inputMode="url"
+          placeholder="acme.com"
+          value={formData.website}
+          onChange={handleChange}
+          disabled={loading}
+          error={errors.website}
+          className="sm:col-span-2"
+        />
+        <InputField
+          label="Industry"
+          name="industry"
+          required={false}
+          value={formData.industry}
+          onChange={handleChange}
+          disabled={loading}
+        />
+        <InputField
+          label="Country"
+          name="country"
+          required={false}
+          value={formData.country}
+          onChange={handleChange}
+          disabled={loading}
+        />
+        <Field label="Notes" className="sm:col-span-2">
+          {(control) => (
             <textarea
+              {...control}
               name="description"
               rows={3}
-              placeholder="Brief overview or notes about this competitor..."
               value={formData.description}
               onChange={handleChange}
               disabled={loading}
-              className="input-field pl-10 py-2 resize-none text-sm"
+              className="field"
             />
-          </div>
-        </div>
+          )}
+        </Field>
 
-        {/* Footer Action Buttons */}
-        <div className="flex items-center justify-end space-x-3 pt-4 border-t border-gray-100 dark:border-gray-700/60 mt-6">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            disabled={loading}
-          >
-            Cancel
+        <div className="mt-2 flex flex-wrap gap-3 sm:col-span-2">
+          <Button type="submit" loading={loading}>
+            {isEditing ? 'Save changes' : 'Add competitor'}
           </Button>
-          <Button type="submit" variant="primary" loading={loading}>
-            {isEditing ? 'Save Changes' : 'Save Competitor'}
+          <Button variant="secondary" onClick={onClose} disabled={loading}>
+            Cancel
           </Button>
         </div>
       </form>

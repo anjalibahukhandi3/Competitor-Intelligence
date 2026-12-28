@@ -61,7 +61,6 @@ from pathlib import Path
 from typing import AsyncIterator
 
 import structlog
-
 from celery import Task
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -294,6 +293,39 @@ async def _run_pipeline(report_id: str) -> None:
         await _deliver_report_email(session_maker, report_id, log)
 
 
+def _compose_report_email(report: Report) -> tuple[str, str, str]:
+    """Returns the subject, plain-text body and attachment file name for a report."""
+    competitor_name = report.competitor.company_name if report.competitor else "the competitor"
+    subject = f"Competitor Intelligence Report — {competitor_name}"
+    generated_at = (
+        report.created_at.strftime("%B %d, %Y at %H:%M UTC") if report.created_at else "just now"
+    )
+    text_summary = (
+        "Your competitor intelligence report is ready.\n\n"
+        f"Competitor:\n{competitor_name}\n\n"
+        f"Report generated:\n{generated_at}\n\n"
+        "The attached PDF contains:\n"
+        "- Executive Summary\n"
+        "- Competitor Analysis\n"
+        "- Pricing Analysis\n"
+        "- News & Updates\n"
+        "- Hiring Signals\n"
+        "- Change Detection\n"
+        "- SWOT Analysis\n"
+        "- Strategic Insights\n"
+    )
+    safe_filename = "".join(c if c.isalnum() else "_" for c in competitor_name).strip("_") or "report"
+    return subject, text_summary, f"{safe_filename}_intelligence_report.pdf"
+
+
+async def _record_email_status(
+    repository: ReportRepository, report: Report, email_status: str
+) -> None:
+    """Persists the delivery outcome without touching the report's own `status`."""
+    report.email_status = email_status
+    await repository.update(report)
+
+
 async def _deliver_report_email(
     session_maker: async_sessionmaker[AsyncSession], report_id: str, log: "structlog.BoundLogger"
 ) -> None:
@@ -319,38 +351,17 @@ async def _deliver_report_email(
 
         if not recipient:
             log.warning("report_email_failed", reason="no_recipient_email")
-            report.email_status = REPORT_EMAIL_STATUS_FAILED
-            await repository.update(report)
+            await _record_email_status(repository, report, REPORT_EMAIL_STATUS_FAILED)
             return
 
         try:
             pdf_bytes = Path(report.pdf_path).read_bytes()
         except OSError as exc:
             log.error("report_email_failed", reason="pdf_read_error", error=str(exc))
-            report.email_status = REPORT_EMAIL_STATUS_FAILED
-            await repository.update(report)
+            await _record_email_status(repository, report, REPORT_EMAIL_STATUS_FAILED)
             return
 
-        competitor_name = report.competitor.company_name if report.competitor else "the competitor"
-        subject = f"Competitor Intelligence Report — {competitor_name}"
-        generated_at = (
-            report.created_at.strftime("%B %d, %Y at %H:%M UTC") if report.created_at else "just now"
-        )
-        text_summary = (
-            "Your competitor intelligence report is ready.\n\n"
-            f"Competitor:\n{competitor_name}\n\n"
-            f"Report generated:\n{generated_at}\n\n"
-            "The attached PDF contains:\n"
-            "- Executive Summary\n"
-            "- Competitor Analysis\n"
-            "- Pricing Analysis\n"
-            "- News & Updates\n"
-            "- Hiring Signals\n"
-            "- Change Detection\n"
-            "- SWOT Analysis\n"
-            "- Strategic Insights\n"
-        )
-        safe_filename = "".join(c if c.isalnum() else "_" for c in competitor_name).strip("_") or "report"
+        subject, text_summary, pdf_filename = _compose_report_email(report)
 
         try:
             await send_intelligence_report_email(
@@ -358,19 +369,16 @@ async def _deliver_report_email(
                 subject=subject,
                 pdf_bytes=pdf_bytes,
                 text_summary=text_summary,
-                pdf_filename=f"{safe_filename}_intelligence_report.pdf",
+                pdf_filename=pdf_filename,
             )
-            report.email_status = REPORT_EMAIL_STATUS_SENT
-            await repository.update(report)
+            await _record_email_status(repository, report, REPORT_EMAIL_STATUS_SENT)
             log.info("report_email_sent", report_id=report_id)
         except EmailConfigurationException as exc:
             log.warning("report_email_failed", reason="configuration", error=str(exc))
-            report.email_status = REPORT_EMAIL_STATUS_FAILED
-            await repository.update(report)
+            await _record_email_status(repository, report, REPORT_EMAIL_STATUS_FAILED)
         except Exception as exc:  # noqa: BLE001 - email failures must never bubble up
             log.error("report_email_failed", reason="delivery", error=str(exc))
-            report.email_status = REPORT_EMAIL_STATUS_FAILED
-            await repository.update(report)
+            await _record_email_status(repository, report, REPORT_EMAIL_STATUS_FAILED)
 
 
 # ---------------------------------------------------------------------------
@@ -497,10 +505,9 @@ def run_competitor_monitoring_task(competitor_id: str) -> dict:
     --------
     1. SnapshotService crawls homepage + pricing via Firecrawl.
     2. SHA256 hash is compared against the latest stored snapshot.
-    3. If content changed → new CompetitorSnapshot is persisted.
-    4. ChangeDetector diffs previous vs. new snapshot via Gemini.
-    5. ChangeEvent rows are persisted for each detected change category.
-    6. Returns a summary dict for observability.
+    3. If content changed → ChangeDetector diffs previous vs. new via Gemini.
+    4. The new CompetitorSnapshot and its ChangeEvent rows are persisted together.
+    5. Returns a summary dict for observability.
     """
     logger.info("run_competitor_monitoring_task received", competitor_id=competitor_id)
     result = asyncio.run(_run_monitoring_pipeline(competitor_id))
@@ -511,44 +518,49 @@ def run_competitor_monitoring_task(competitor_id: str) -> dict:
 async def _run_monitoring_pipeline(competitor_id: str) -> dict:
     """Async monitoring pipeline — runs inside a dedicated asyncio event loop."""
     from src.domains.competitors.repositories import CompetitorRepository  # noqa: PLC0415
-    from src.domains.snapshots.repositories import ChangeEventRepository, SnapshotRepository  # noqa: PLC0415
+    from src.domains.snapshots.repositories import SnapshotRepository  # noqa: PLC0415
     from src.domains.snapshots.services import ChangeDetector, SnapshotService  # noqa: PLC0415
 
     async with _task_db_session_maker() as session_maker:
         async with session_maker() as session:
             snapshot_repo = SnapshotRepository(session)
-            event_repo = ChangeEventRepository(session)
             competitor_repo = CompetitorRepository(session)
 
             snapshot_service = SnapshotService(
                 snapshot_repository=snapshot_repo,
                 competitor_repository=competitor_repo,
             )
-            change_detector = ChangeDetector(change_event_repository=event_repo)
+            change_detector = ChangeDetector()
 
-            # Take snapshot (skips if content unchanged)
-            snapshot, is_new = await snapshot_service.take_snapshot(competitor_id)
-            if not is_new:
+            capture = await snapshot_service.capture_snapshot(competitor_id)
+            if not capture.is_new:
                 logger.info("Monitoring skipped — content unchanged", competitor_id=competitor_id)
                 return {"competitor_id": competitor_id, "skipped": True, "reason": "no_change"}
 
-            # Get the previous snapshot for diffing
-            previous = await snapshot_repo.get_previous_by_competitor(competitor_id, snapshot.id)
-            change_count = 0
-            if previous:
-                events = await change_detector.detect_and_record_changes(
+            events = []
+            if capture.previous:
+                events = await change_detector.detect_changes(
                     competitor_id=competitor_id,
-                    previous_snapshot=previous,
-                    new_snapshot=snapshot,
+                    previous_snapshot=capture.previous,
+                    new_snapshot=capture.snapshot,
                 )
-                change_count = len(events)
             else:
-                logger.info("First snapshot — no previous to diff", competitor_id=competitor_id)
+                logger.info("New baseline — nothing to compare with", competitor_id=competitor_id)
+
+            # Saved last and together: if the task dies before this point, the
+            # next check finds the same change again.
+            snapshot = await snapshot_repo.create_with_events(capture.snapshot, events)
+            logger.info(
+                "Snapshot saved",
+                competitor_id=competitor_id,
+                snapshot_id=snapshot.id,
+                change_count=len(events),
+            )
 
         return {
             "competitor_id": competitor_id,
             "snapshot_id": snapshot.id,
-            "change_count": change_count,
+            "change_count": len(events),
             "skipped": False,
         }
 

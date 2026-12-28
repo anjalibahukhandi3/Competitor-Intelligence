@@ -18,6 +18,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
+from src.ai.exceptions import FirecrawlException, GeminiException, TavilyException
 from src.ai.orchestrator import IntelligenceOrchestrator
 from src.ai.schemas import (
     HiringAgentOutput,
@@ -312,7 +313,7 @@ class TestIntelligenceOrchestratorErrorPaths:
         repo.update.assert_not_awaited()
 
     async def test_orchestrator_propagates_agent_exceptions(self) -> None:
-        """If an agent raises, run_pipeline() must propagate the exception."""
+        """An unexpected error in an agent is a bug, not a missing source, so it propagates."""
         repo = _make_mock_repository()
         orchestrator = IntelligenceOrchestrator("report-999", repo)
 
@@ -337,6 +338,55 @@ class TestIntelligenceOrchestratorErrorPaths:
             side_effect=RuntimeError("Scrape blocked"),
         ):
             with pytest.raises(RuntimeError):
+                await orchestrator.run_pipeline()
+
+        repo.update.assert_not_awaited()
+
+
+class TestIntelligenceOrchestratorMissingSources:
+    """A source that cannot be used is left out, and the report says so."""
+
+    async def test_report_is_written_without_a_failed_source(self) -> None:
+        report = _make_mock_report()
+        orchestrator = IntelligenceOrchestrator("report-999", _make_mock_repository(report))
+
+        with patch(
+            "src.ai.clients.tavily.TavilyClient.search",
+            new_callable=AsyncMock,
+            side_effect=TavilyException("usage limit"),
+        ):
+            result = await orchestrator.run_pipeline()
+
+        assert result.news is None
+        assert result.hiring is None
+        assert result.pricing is not None
+        assert "Not included in this report: recent news, hiring." in report.summary
+        assert report.pricing_analysis == "Premium pricing model."
+
+    async def test_pricing_section_is_not_guessed(self) -> None:
+        report = _make_mock_report()
+        orchestrator = IntelligenceOrchestrator("report-999", _make_mock_repository(report))
+
+        with patch.object(
+            orchestrator._pricing_agent,
+            "run",
+            new_callable=AsyncMock,
+            side_effect=FirecrawlException("blocked"),
+        ):
+            await orchestrator.run_pipeline()
+
+        assert "could not be collected" in report.pricing_analysis
+
+    async def test_fails_when_no_source_could_be_used(self) -> None:
+        repo = _make_mock_repository()
+        orchestrator = IntelligenceOrchestrator("report-999", repo)
+
+        with patch(
+            "src.ai.clients.gemini.GeminiClient.extract_structured",
+            new_callable=AsyncMock,
+            side_effect=GeminiException("model not found"),
+        ):
+            with pytest.raises(GeminiException):
                 await orchestrator.run_pipeline()
 
         repo.update.assert_not_awaited()

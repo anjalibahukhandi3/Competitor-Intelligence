@@ -11,8 +11,8 @@ THIN ROUTER:
   - Security concerns (JWT, CORS) are centralized in dependencies.py.
 
 HTTPException boundary:
-  ValueError is the contract raised by the service layer. This router is
-  the ONLY place those are caught and converted to HTTP status codes.
+  ValueError is the contract raised by the service layer. The routers convert
+  it to an HTTP status code with ``service_errors_as_http``.
   Keeping HTTP exceptions out of services ensures those classes remain
   reusable by CLI scripts, background workers, or other adapters that do
   not use FastAPI at all.
@@ -23,16 +23,17 @@ Request lifecycle
   Dependency injection (get_db opens session, get_current_user decodes JWT) →
   Route function (builds repos/service, calls service method) →
   Service (business logic, raises ValueError on domain errors) →
-  Route function (catches ValueError → HTTPException, or serialises response) →
+  Route function (converts ValueError → HTTPException, or serialises response) →
   FastAPI serialises Pydantic model to JSON →
   Client receives HTTP response
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_current_user
+from src.api.errors import service_errors_as_http
 from src.database import get_db
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.reports.repositories import ReportRepository
@@ -91,16 +92,11 @@ async def trigger_report(
     - **403 Forbidden** — competitor belongs to a different user.
     """
     service = _get_service(db)
-    try:
+    with service_errors_as_http():
         return await service.trigger_report(
             user_id=current_user.id,
             competitor_id=competitor_id,
         )
-    except ValueError as exc:
-        msg = str(exc)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
 # ---------------------------------------------------------------------------
 # GET /reports/{report_id}
@@ -129,16 +125,11 @@ async def get_report(
     - **403 Forbidden** — report belongs to a competitor owned by another user.
     """
     service = _get_service(db)
-    try:
+    with service_errors_as_http():
         return await service.get_report(
             user_id=current_user.id,
             report_id=report_id,
         )
-    except ValueError as exc:
-        msg = str(exc)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +158,7 @@ async def download_report_pdf(
     - **403 Forbidden** — report belongs to a competitor owned by another user.
     """
     service = _get_service(db)
-    try:
+    with service_errors_as_http():
         pdf_path = await service.get_report_pdf_path(
             user_id=current_user.id,
             report_id=report_id,
@@ -177,11 +168,6 @@ async def download_report_pdf(
             media_type="application/pdf",
             filename=f"competitor_report_{report_id}.pdf",
         )
-    except ValueError as exc:
-        msg = str(exc)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
 
 # ---------------------------------------------------------------------------
@@ -213,15 +199,10 @@ async def list_reports(
     - **403 Forbidden** — competitor belongs to a different user.
     """
     service = _get_service(db)
-    try:
+    with service_errors_as_http():
         return await service.list_reports(
             user_id=current_user.id,
             competitor_id=competitor_id,
             page=page,
             size=size,
         )
-    except ValueError as exc:
-        msg = str(exc)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)

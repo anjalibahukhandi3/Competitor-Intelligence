@@ -1,25 +1,38 @@
 'use client'
 
-import CompetitorCard from '@/components/competitors/CompetitorCard'
+import { Suspense, useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import toast from 'react-hot-toast'
 import CompetitorModal from '@/components/competitors/CompetitorModal'
+import CompetitorRow, { COMPETITOR_COLUMNS } from '@/components/competitors/CompetitorRow'
 import CompetitorViewModal from '@/components/competitors/CompetitorViewModal'
 import Button from '@/components/ui/Button'
 import ConfirmModal from '@/components/ui/ConfirmModal'
 import EmptyState from '@/components/ui/EmptyState'
 import ErrorComponent from '@/components/ui/ErrorComponent'
+import PageHeader from '@/components/ui/PageHeader'
 import SkeletonLoader from '@/components/ui/SkeletonLoader'
 import { competitorsApi, monitoringApi, reportsApi } from '@/services/api'
-import { AnimatePresence, motion } from 'framer-motion'
-import { Plus, RefreshCw, Search, Users } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import toast from 'react-hot-toast'
+import { getErrorMessage, pluralize } from '@/utils/helpers'
 
 export default function CompetitorsPage() {
+  // useSearchParams needs a Suspense boundary for the page to prerender.
+  return (
+    <Suspense fallback={<SkeletonLoader count={6} />}>
+      <CompetitorsView />
+    </Suspense>
+  )
+}
+
+function CompetitorsView() {
+  const searchParams = useSearchParams()
+  const linkedQuery = searchParams.get('q') || ''
+
   const [competitors, setCompetitors] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState(linkedQuery)
 
   // Modal States
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -42,10 +55,7 @@ export default function CompetitorsPage() {
       setTotal(data.total ?? items.length)
     } catch (err) {
       console.error('Failed to load competitors:', err)
-      setError(
-        err.response?.data?.detail ||
-        'Failed to load competitors list. Please verify server connection.'
-      )
+      setError(getErrorMessage(err))
     } finally {
       setLoading(false)
     }
@@ -54,6 +64,11 @@ export default function CompetitorsPage() {
   useEffect(() => {
     fetchCompetitors()
   }, [fetchCompetitors])
+
+  // The search box in the top bar lands here with ?q=
+  useEffect(() => {
+    setSearchQuery(linkedQuery)
+  }, [linkedQuery])
 
   // Open modal to add a new competitor
   const handleOpenAddModal = () => {
@@ -67,31 +82,16 @@ export default function CompetitorsPage() {
     setIsModalOpen(true)
   }
 
-  // Handle View details
-  const handleViewCompetitor = (competitor) => {
-    setViewingCompetitor(competitor)
-  }
-
-  // Handle Delete trigger
-  const handlePromptDelete = (competitor) => {
-    setDeletingCompetitor(competitor)
-  }
-
   const handleConfirmDelete = async () => {
     if (!deletingCompetitor) return
     setDeleteLoading(true)
     try {
       await competitorsApi.delete(deletingCompetitor.id)
-      toast.success(
-        `'${deletingCompetitor.company_name}' removed from competitors`
-      )
+      toast.success(`${deletingCompetitor.company_name} deleted`)
       setDeletingCompetitor(null)
       fetchCompetitors()
     } catch (err) {
       console.error('Failed to delete competitor:', err)
-      toast.error(
-        err.response?.data?.detail || 'Failed to delete competitor'
-      )
     } finally {
       setDeleteLoading(false)
     }
@@ -101,12 +101,9 @@ export default function CompetitorsPage() {
   const handleGenerateReport = async (competitor) => {
     try {
       await reportsApi.triggerReport(competitor.id)
-      toast.success(`Report generation triggered for ${competitor.company_name}`)
+      toast.success(`Report on ${competitor.company_name} queued`)
     } catch (err) {
       console.error('Failed to trigger report:', err)
-      toast.error(
-        err.response?.data?.detail || 'Failed to trigger report generation'
-      )
     }
   }
 
@@ -114,12 +111,9 @@ export default function CompetitorsPage() {
   const handleMonitorNow = async (competitor) => {
     try {
       await monitoringApi.triggerForCompetitor(competitor.id)
-      toast.success(`Monitoring scan initiated for ${competitor.company_name}`)
+      toast.success(`Checking ${competitor.company_name} for changes`)
     } catch (err) {
       console.error('Failed to trigger monitoring scan:', err)
-      toast.error(
-        err.response?.data?.detail || 'Failed to trigger monitoring scan'
-      )
     }
   }
 
@@ -136,140 +130,95 @@ export default function CompetitorsPage() {
   })
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-6 max-w-7xl mx-auto pb-12"
-    >
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-3">
-            Competitors
-            {!loading && (
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400 border border-primary-200/50 dark:border-primary-800/40">
-                {total} Total
-              </span>
-            )}
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400 mt-1 text-sm">
-            Manage, track, and monitor competitor intelligence profiles
-          </p>
-        </div>
+    <>
+      <PageHeader
+        title="Competitors"
+        description={
+          loading ? 'Loading…' : error ? undefined : `${pluralize(total, 'company', 'companies')} on your list.`
+        }
+        actions={
+          <>
+            <Button variant="secondary" onClick={fetchCompetitors} disabled={loading}>
+              Refresh
+            </Button>
+            <Button onClick={handleOpenAddModal}>Add competitor</Button>
+          </>
+        }
+      />
 
-        <div className="flex items-center space-x-3">
-          <Button
-            variant="outline"
-            size="md"
-            icon={RefreshCw}
-            onClick={fetchCompetitors}
-            disabled={loading}
-            title="Refresh list"
-          >
-            Refresh
-          </Button>
-
-          <Button
-            variant="primary"
-            size="md"
-            icon={Plus}
-            iconPosition="left"
-            onClick={handleOpenAddModal}
-          >
-            Add Competitor
-          </Button>
-        </div>
-      </div>
-
-      {/* Search & Filter Bar (shown when list has or had items) */}
       {competitors.length > 0 && (
-        <div className="flex items-center justify-between gap-4 p-2 bg-white dark:bg-gray-800 rounded-xl border border-gray-200/70 dark:border-gray-700/70 shadow-sm">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search by company name, website, or industry..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-sm bg-transparent border-none focus:outline-none text-gray-900 dark:text-gray-100 placeholder-gray-400"
-            />
-          </div>
-
-          <div className="text-xs text-gray-500 dark:text-gray-400 pr-3 hidden sm:block">
-            Showing {filteredCompetitors.length} of {competitors.length}
-          </div>
+        <div className="mb-7 flex flex-wrap items-center gap-x-5 gap-y-2">
+          <input
+            type="search"
+            aria-label="Filter competitors"
+            placeholder="Filter by name, website, industry or country"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="field max-w-sm"
+          />
+          {searchQuery.trim() && (
+            <p className="text-sm text-muted">
+              {filteredCompetitors.length} of {competitors.length}
+            </p>
+          )}
         </div>
       )}
 
-      {/* Main Content Area */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 py-4">
-          <SkeletonLoader count={6} height="180px" className="rounded-xl" />
-        </div>
+        <SkeletonLoader count={6} height="76px" />
       ) : error ? (
         <ErrorComponent
-          title="Error Loading Competitors"
+          title="Competitors could not be loaded"
           message={error}
           onRetry={fetchCompetitors}
         />
       ) : competitors.length === 0 ? (
         <EmptyState
-          icon={Users}
           title="No competitors yet"
-          description="Add your first competitor to start monitoring their activities, website changes, and generating AI insights."
-          action={
-            <Button
-              variant="primary"
-              icon={Plus}
-              iconPosition="left"
-              onClick={handleOpenAddModal}
-            >
-              Add Your First Competitor
-            </Button>
-          }
-          className="py-20"
+          description="Add a company and its homepage and pricing page will be checked for changes."
+          action={<Button onClick={handleOpenAddModal}>Add your first competitor</Button>}
         />
       ) : filteredCompetitors.length === 0 ? (
-        <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
-          <p className="text-gray-500 dark:text-gray-400 font-medium">
-            No competitors match your search filter &quot;{searchQuery}&quot;
-          </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setSearchQuery('')}
-            className="mt-3"
-          >
-            Clear Search
-          </Button>
-        </div>
+        <EmptyState
+          title={`Nothing matches “${searchQuery}”`}
+          description="Try part of the company name or its web address."
+          action={
+            <Button variant="secondary" onClick={() => setSearchQuery('')}>
+              Clear filter
+            </Button>
+          }
+        />
       ) : (
-        <AnimatePresence mode="popLayout">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <>
+          <div className={`row-head gap-x-5 ${COMPETITOR_COLUMNS}`} aria-hidden="true">
+            <span>Company</span>
+            <span>Industry</span>
+            <span>Country</span>
+            <span>Added</span>
+            <span>Status</span>
+          </div>
+          <ul className="border-t border-ink md:border-t-0">
             {filteredCompetitors.map((competitor) => (
-              <CompetitorCard
+              <CompetitorRow
                 key={competitor.id}
                 competitor={competitor}
-                onView={handleViewCompetitor}
+                onView={setViewingCompetitor}
                 onEdit={handleOpenEditModal}
-                onDelete={handlePromptDelete}
+                onDelete={setDeletingCompetitor}
                 onGenerateReport={handleGenerateReport}
                 onMonitorNow={handleMonitorNow}
               />
             ))}
-          </div>
-        </AnimatePresence>
+          </ul>
+        </>
       )}
 
-      {/* Add / Edit Form Modal */}
       <CompetitorModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         competitor={editingCompetitor}
         onSuccess={fetchCompetitors}
       />
-
-      {/* Detail View Modal */}
       <CompetitorViewModal
         isOpen={Boolean(viewingCompetitor)}
         onClose={() => setViewingCompetitor(null)}
@@ -278,18 +227,15 @@ export default function CompetitorsPage() {
         onGenerateReport={handleGenerateReport}
         onMonitorNow={handleMonitorNow}
       />
-
-      {/* Delete Confirmation Modal */}
       <ConfirmModal
         isOpen={Boolean(deletingCompetitor)}
         onClose={() => setDeletingCompetitor(null)}
         onConfirm={handleConfirmDelete}
-        title="Delete Competitor?"
-        message={`Are you sure you want to remove '${deletingCompetitor?.company_name}'? All associated monitoring data will be deleted.`}
-        confirmText="Delete Competitor"
+        title={`Delete ${deletingCompetitor?.company_name}?`}
+        message="Its snapshots, changes and reports are deleted too. This cannot be undone."
+        confirmText="Delete competitor"
         loading={deleteLoading}
-        variant="danger"
       />
-    </motion.div>
+    </>
   )
 }

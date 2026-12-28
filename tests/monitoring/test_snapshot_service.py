@@ -53,6 +53,7 @@ def _make_fake_snapshot(
     s.content_hash = _make_hash(homepage, pricing)
     s.homepage_content = homepage
     s.pricing_content = pricing
+    s.source_url = "https://acmecorp.example.com"
     s.created_at = datetime(2026, 7, 30, 2, 0, 0, tzinfo=timezone.utc)
     return s
 
@@ -91,8 +92,7 @@ class TestSnapshotService:
     @pytest.fixture
     def mock_snapshot_repo(self) -> AsyncMock:
         repo = AsyncMock()
-        repo.exists_with_hash.return_value = False  # no duplicate by default
-        repo.create.side_effect = lambda snap: snap
+        repo.get_latest_by_competitor.return_value = None  # first check by default
         return repo
 
     @pytest.fixture
@@ -101,43 +101,43 @@ class TestSnapshotService:
         repo.get_by_id.return_value = _make_fake_competitor()
         return repo
 
-    async def test_take_snapshot_creates_new_when_no_duplicate(
+    async def test_capture_snapshot_creates_new_when_no_duplicate(
         self,
         mock_firecrawl: AsyncMock,
         mock_snapshot_repo: AsyncMock,
         mock_competitor_repo: AsyncMock,
     ) -> None:
-        """SnapshotService creates a new snapshot when content hash is new."""
+        """The first check captures a new snapshot with nothing to compare with."""
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
 
-        snapshot, is_new = await service.take_snapshot(COMPETITOR_ID)
+        capture = await service.capture_snapshot(COMPETITOR_ID)
+        snapshot = capture.snapshot
 
-        assert is_new is True
+        assert capture.is_new is True
         assert snapshot.competitor_id == COMPETITOR_ID
         assert snapshot.content_hash == _make_hash(HOMEPAGE_MD, PRICING_MD)
         assert snapshot.homepage_content == HOMEPAGE_MD
         assert snapshot.pricing_content == PRICING_MD
-        mock_snapshot_repo.create.assert_awaited_once()
+        assert capture.previous is None
 
-    async def test_take_snapshot_skips_duplicate_when_hash_matches(
+    async def test_capture_snapshot_skips_duplicate_when_hash_matches(
         self,
         mock_firecrawl: AsyncMock,
         mock_snapshot_repo: AsyncMock,
         mock_competitor_repo: AsyncMock,
     ) -> None:
-        """SnapshotService skips creation when content hash already exists (no change)."""
-        mock_snapshot_repo.exists_with_hash.return_value = True
+        """A capture equal to the latest snapshot is not new."""
         existing = _make_fake_snapshot()
         mock_snapshot_repo.get_latest_by_competitor.return_value = existing
 
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
-        snapshot, is_new = await service.take_snapshot(COMPETITOR_ID)
+        capture = await service.capture_snapshot(COMPETITOR_ID)
+        snapshot = capture.snapshot
 
-        assert is_new is False
+        assert capture.is_new is False
         assert snapshot.id == "snap-001"
-        mock_snapshot_repo.create.assert_not_awaited()
 
-    async def test_take_snapshot_raises_when_competitor_not_found(
+    async def test_capture_snapshot_raises_when_competitor_not_found(
         self,
         mock_firecrawl: AsyncMock,
         mock_snapshot_repo: AsyncMock,
@@ -149,9 +149,9 @@ class TestSnapshotService:
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
 
         with pytest.raises(ValueError, match="Competitor not found"):
-            await service.take_snapshot("nonexistent-competitor")
+            await service.capture_snapshot("nonexistent-competitor")
 
-    async def test_take_snapshot_does_not_store_snapshot_when_all_crawls_fail(
+    async def test_capture_snapshot_does_not_store_snapshot_when_all_crawls_fail(
         self,
         mock_snapshot_repo: AsyncMock,
         mock_competitor_repo: AsyncMock,
@@ -162,8 +162,7 @@ class TestSnapshotService:
 
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, failing_firecrawl)
         with pytest.raises(RuntimeError, match="All competitor page crawls failed"):
-            await service.take_snapshot(COMPETITOR_ID)
-        mock_snapshot_repo.create.assert_not_awaited()
+            await service.capture_snapshot(COMPETITOR_ID)
 
     async def test_get_snapshot_returns_schema_when_found(
         self,
@@ -203,8 +202,86 @@ class TestSnapshotService:
     ) -> None:
         """Verifies that the content_hash on the created snapshot is the expected SHA256."""
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
-        snapshot, _ = await service.take_snapshot(COMPETITOR_ID)
+        snapshot = (await service.capture_snapshot(COMPETITOR_ID)).snapshot
 
         expected_hash = _make_hash(HOMEPAGE_MD, PRICING_MD)
         assert snapshot.content_hash == expected_hash
         assert len(snapshot.content_hash) == 64  # SHA256 hex = 64 chars
+
+    async def test_capture_is_compared_with_latest_snapshot_only(
+        self,
+        mock_firecrawl: AsyncMock,
+        mock_snapshot_repo: AsyncMock,
+        mock_competitor_repo: AsyncMock,
+    ) -> None:
+        """Going back to older content is a change, whatever was stored before the latest."""
+        latest = _make_fake_snapshot(pricing="Pro: $49/month.")
+        mock_snapshot_repo.get_latest_by_competitor.return_value = latest
+
+        service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
+        capture = await service.capture_snapshot(COMPETITOR_ID)
+
+        assert capture.is_new is True
+        assert capture.previous is latest
+
+    @pytest.mark.parametrize(
+        "pricing_result",
+        [
+            Exception("Connection timeout"),
+            {"markdown": "Service unavailable", "status_code": 503},
+            {"markdown": "Are you a robot?", "status_code": 403},
+            {"markdown": "  ", "status_code": 200},
+        ],
+        ids=["crawl-error", "server-error", "blocked", "blank"],
+    )
+    async def test_unreadable_page_keeps_last_known_content(
+        self,
+        pricing_result: Exception | dict,
+        mock_snapshot_repo: AsyncMock,
+        mock_competitor_repo: AsyncMock,
+    ) -> None:
+        """A page that could not be read is not reported as removed."""
+        mock_snapshot_repo.get_latest_by_competitor.return_value = _make_fake_snapshot()
+        firecrawl = AsyncMock()
+        firecrawl.scrape.side_effect = [{"markdown": "# New homepage"}, pricing_result]
+
+        service = self._make_service(mock_snapshot_repo, mock_competitor_repo, firecrawl)
+        capture = await service.capture_snapshot(COMPETITOR_ID)
+
+        assert capture.is_new is True
+        assert capture.snapshot.homepage_content == "# New homepage"
+        assert capture.snapshot.pricing_content == PRICING_MD
+
+    async def test_missing_page_is_captured_as_a_change(
+        self, mock_snapshot_repo: AsyncMock, mock_competitor_repo: AsyncMock
+    ) -> None:
+        """A 404 means the page is gone, which is a real change."""
+        mock_snapshot_repo.get_latest_by_competitor.return_value = _make_fake_snapshot()
+        firecrawl = AsyncMock()
+        firecrawl.scrape.side_effect = [
+            {"markdown": HOMEPAGE_MD, "status_code": 200},
+            {"markdown": "Page not found", "status_code": 404},
+        ]
+
+        service = self._make_service(mock_snapshot_repo, mock_competitor_repo, firecrawl)
+        capture = await service.capture_snapshot(COMPETITOR_ID)
+
+        assert capture.snapshot.pricing_content == "Page not found"
+
+    async def test_new_website_address_starts_a_new_baseline(
+        self,
+        mock_firecrawl: AsyncMock,
+        mock_snapshot_repo: AsyncMock,
+        mock_competitor_repo: AsyncMock,
+    ) -> None:
+        """Snapshots of another address are never compared or carried over."""
+        latest = _make_fake_snapshot()
+        latest.source_url = "https://old.example.com"
+        mock_snapshot_repo.get_latest_by_competitor.return_value = latest
+
+        service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
+        capture = await service.capture_snapshot(COMPETITOR_ID)
+
+        assert capture.is_new is True
+        assert capture.previous is None
+        assert capture.snapshot.source_url == "https://acmecorp.example.com"

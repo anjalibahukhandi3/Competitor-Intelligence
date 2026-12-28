@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import { authApi, clearTokens, getAccessToken } from '@/services/api'
-import { isTokenExpired, parseJWT } from '@/utils/helpers'
+import { getErrorMessage, isTokenExpired, parseJWT } from '@/utils/helpers'
 
 const AuthContext = createContext({})
 
@@ -59,7 +59,7 @@ export function AuthProvider({ children }) {
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data?.detail || 'Login failed',
+        error: getErrorMessage(error, 'Login failed'),
       }
     }
   }
@@ -72,7 +72,7 @@ export function AuthProvider({ children }) {
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data?.detail || 'Registration failed',
+        error: getErrorMessage(error, 'Registration failed'),
       }
     }
   }

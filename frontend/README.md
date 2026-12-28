@@ -1,6 +1,6 @@
 # Competitor Intelligence Frontend
 
-A production-quality SaaS dashboard built with Next.js 15, React 19, and Tailwind CSS.
+The web dashboard, built with Next.js 15, React 19, and Tailwind CSS.
 
 ## Tech Stack
 
@@ -10,20 +10,21 @@ A production-quality SaaS dashboard built with Next.js 15, React 19, and Tailwin
 - **Tailwind CSS** - Utility-first CSS framework
 - **Axios** - HTTP client with JWT interceptor
 - **React Hook Form** - Form management
-- **Framer Motion** - Smooth animations
-- **Lucide React** - Beautiful icons
-- **Recharts** - Data visualization
+- **Framer Motion** - Dialog and mobile menu transitions
+- **Lucide React** - Icons
+- **three.js** - 3D views, loaded only on the pages that use them
 - **React Hot Toast** - Toast notifications
 
-## Features
+## Design
 
-- 🔐 **Authentication** - JWT-based auth with automatic token refresh
-- 🎨 **Modern UI** - Glassmorphism, rounded cards, smooth animations
-- 🌙 **Theme Support** - Light/dark mode with system preference
-- 📱 **Responsive** - Mobile-first design
-- ⚡ **Performance** - Optimized loading states and skeletons
-- 🛡️ **Protected Routes** - Route-based authentication
-- 🔄 **API Integration** - Centralized API client with interceptors
+- Colours are defined once, as CSS variables in `src/app/globals.css` (light and dark), and used through Tailwind names such as `bg-paper`, `text-muted` and `border-line`. Components need no `dark:` variants.
+- The yellow `marked` style means new or current: text added to a competitor's page, and the page you are on. Do not use it as decoration.
+- The typeface, Schibsted Grotesk, is bundled in `src/app/fonts` under the Open Font License.
+- `ThemeSwitch` is in every page header. The theme is applied by a small script in `src/app/layout.js` before the first paint.
+- 3D views share `src/components/three/stage.js` (drag, sizing, pausing off screen, cleanup). Each has a plain version for browsers without WebGL.
+- Motion is switched off when the system asks for reduced motion.
+- The pictures in `src/assets/preview` are screenshots of the app with sample data. Retake them when those screens change.
+- API errors show a toast from `src/services/api.js`. Pages do not show their own, except for requests sent with `skipErrorToast`.
 
 ## Project Structure
 
@@ -31,16 +32,18 @@ A production-quality SaaS dashboard built with Next.js 15, React 19, and Tailwin
 src/
 ├── app/                 # Next.js App Router
 │   ├── auth/           # Authentication pages
-│   ├── dashboard/      # Dashboard pages
+│   ├── (dashboard)/    # Signed-in pages
+│   ├── fonts/          # Bundled typeface
 │   └── layout.js       # Root layout
 ├── components/         # Reusable components
-│   ├── layout/        # Layout components
+│   ├── changes/       # Detected changes
+│   ├── competitors/, reports/, monitoring/, dashboard/, landing/
+│   ├── layout/        # Navigation and page frame
 │   ├── ui/            # UI components
 │   └── forms/         # Form components
 ├── contexts/          # React contexts
 ├── hooks/             # Custom hooks
 ├── services/          # API services
-├── styles/            # Global styles
 └── utils/             # Utility functions
 ```
 
@@ -69,7 +72,6 @@ npm run dev
 
 - `NEXT_PUBLIC_API_BASE_URL` - Backend API URL
 - `NEXT_PUBLIC_APP_NAME` - Application name
-- `NEXT_PUBLIC_APP_VERSION` - Application version
 
 ## Development Guidelines
 

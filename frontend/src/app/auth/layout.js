@@ -1,22 +1,26 @@
 'use client'
 
 import ProtectedRoute from '@/components/auth/ProtectedRoute'
-import Link from 'next/link'
-import { Radar } from 'lucide-react'
+import PageStack from '@/components/landing/PageStack'
+import Wordmark from '@/components/layout/Wordmark'
+import LinePattern from '@/components/pattern/LinePattern'
+import ThemeToggle from '@/components/ui/ThemeToggle'
 
 export default function AuthLayout({ children }) {
   return (
     <ProtectedRoute requireAuth={false}>
-      <div className="auth-shell min-h-screen">
-        <Link href="/" className="auth-brand fixed left-5 top-5 z-10 inline-flex items-center gap-2.5 rounded-full px-3 py-2 text-sm font-bold tracking-tight text-slate-800 transition hover:bg-white/80 sm:left-8 sm:top-7">
-          <span className="brand-mark h-8 w-8 rounded-xl"><Radar className="h-4 w-4" /></span>
-          <span>Competitor<span className="hidden text-slate-500 sm:inline"> Intelligence</span></span>
-        </Link>
-        <div className="min-h-screen flex items-center justify-center px-4 pb-10 pt-24 sm:px-6 sm:py-20">
-          <div className="w-full max-w-[440px]">
-            {children}
+      <div className="grid min-h-screen lg:grid-cols-2">
+        <div className="px-5 py-6 sm:px-10">
+          <div className="flex items-center justify-between gap-4">
+            <Wordmark />
+            <ThemeToggle />
           </div>
+          <main className="mx-auto max-w-sm pb-16 pt-14 sm:pt-20">{children}</main>
         </div>
+        <aside className="sticky top-0 hidden h-screen bg-panel lg:block">
+          <LinePattern />
+          <PageStack className="relative h-full pt-10" />
+        </aside>
       </div>
     </ProtectedRoute>
   )

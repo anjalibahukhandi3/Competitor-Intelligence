@@ -1,51 +1,38 @@
 'use client'
 
-import { motion } from 'framer-motion'
-import { Palette, Shield, Bell, UserRound } from 'lucide-react'
-import Card from '@/components/ui/Card'
-import Button from '@/components/ui/Button'
+import PageHeader from '@/components/ui/PageHeader'
+import Section from '@/components/ui/Section'
+import ThemeSwitch from '@/components/ui/ThemeSwitch'
+import { useAuth } from '@/contexts/AuthContext'
 import { useTheme } from '@/contexts/ThemeContext'
 
+const UNAVAILABLE = ['Profile', 'Notification preferences', 'Password and security']
+
 export default function SettingsPage() {
-  const { isDark, changeTheme } = useTheme()
+  const { user } = useAuth()
+  const { isDark } = useTheme()
 
   return (
-    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-5xl space-y-6 pb-12">
-      <header>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Settings</h1>
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Manage the preferences currently supported by this workspace.</p>
-      </header>
+    <div className="max-w-2xl">
+      <PageHeader title="Settings" description={user?.email && `Signed in as ${user.email}`} />
 
-      <Card className="p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <span className="rounded-xl bg-primary-50 p-3 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"><Palette className="h-5 w-5" /></span>
-            <div>
-              <h2 className="font-semibold text-gray-900 dark:text-gray-100">Appearance</h2>
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Current mode: {isDark ? 'Dark' : 'Light'}.</p>
-            </div>
-          </div>
-          <Button variant="outline" onClick={() => changeTheme(isDark ? 'light' : 'dark')}>Switch to {isDark ? 'light' : 'dark'} mode</Button>
+      <Section title="Appearance">
+        <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+          <p>{isDark ? 'Dark' : 'Light'} theme</p>
+          <ThemeSwitch />
         </div>
-      </Card>
+      </Section>
 
-      <Card className="p-6">
-        <h2 className="font-semibold text-gray-900 dark:text-gray-100">Account features</h2>
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">These settings need backend support before changes can be saved.</p>
-        <div className="mt-5 grid gap-4 sm:grid-cols-3">
-          {[
-            [UserRound, 'Profile management'],
-            [Bell, 'Notification preferences'],
-            [Shield, 'Password and security'],
-          ].map(([Icon, title]) => (
-            <div key={title} className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-              <Icon className="mb-3 h-5 w-5 text-gray-500" />
-              <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">{title}</h3>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Not available yet</p>
-            </div>
+      <Section title="Account" className="mt-10">
+        <ul>
+          {UNAVAILABLE.map((name) => (
+            <li key={name} className="flex justify-between gap-4 border-b border-line py-4">
+              <span>{name}</span>
+              <span className="text-muted">Not available yet</span>
+            </li>
           ))}
-        </div>
-      </Card>
-    </motion.div>
+        </ul>
+      </Section>
+    </div>
   )
 }

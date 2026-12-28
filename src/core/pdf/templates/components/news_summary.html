@@ -18,7 +18,7 @@
             <span class="badge badge-{{ item.sentiment or 'neutral' }}">{{ item.sentiment or 'neutral' }}</span>
         </div>
         <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 4px;">
-            Source: {{ item.source }} {% if item.published_at %}| Date: {{ item.published_at }}{% endif %}
+            Source: {{ item.source }} {% if item.published_at %}| Date: {{ item.published_at | format_date }}{% endif %}
         </div>
         <p style="font-size: 9pt; margin-bottom: 0;">{{ item.summary }}</p>
     </div>

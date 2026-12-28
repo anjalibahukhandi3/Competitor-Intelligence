@@ -2,162 +2,89 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Menu, Search, Bell, Sun, Moon, User, Settings, LogOut } from 'lucide-react'
-import { useAuth } from '@/contexts/AuthContext'
-import { useTheme } from '@/contexts/ThemeContext'
-import Button from '@/components/ui/Button'
+import { Bell, Menu as MenuIcon } from 'lucide-react'
 import toast from 'react-hot-toast'
+import Menu from '@/components/ui/Menu'
+import ThemeToggle from '@/components/ui/ThemeToggle'
+import { useAuth } from '@/contexts/AuthContext'
+
+const ICON_BUTTON = 'rounded-[3px] p-2.5 text-muted hover:bg-panel hover:text-ink'
 
 export default function Navbar({ onMenuClick }) {
   const router = useRouter()
   const { user, logout } = useAuth()
-  const { changeTheme, isDark } = useTheme()
-  const [profileOpen, setProfileOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
-  const handleThemeToggle = () => {
-    changeTheme(isDark ? 'light' : 'dark')
+  const handleSearch = (e) => {
+    e.preventDefault()
+    const query = searchQuery.trim()
+    if (query) router.push(`/competitors?q=${encodeURIComponent(query)}`)
   }
 
-  const handleSearchKeyDown = (e) => {
-    if (e.key === 'Enter' && searchQuery.trim()) {
-      router.push('/competitors')
-    }
-  }
-
-  const userDisplayName = user?.email
-    ? user.email.split('@')[0]
-    : 'User'
+  const displayName = user?.email ? user.email.split('@')[0] : 'Account'
 
   return (
-    <header className="bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700 sticky top-0 z-30">
-      <div className="px-6 py-4">
-        <div className="flex items-center justify-between">
-          {/* Left side */}
-          <div className="flex items-center space-x-4">
-            {/* Mobile menu button */}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onMenuClick}
-              className="lg:hidden"
-              icon={Menu}
-            />
+    <header className="sticky top-0 z-30 border-b border-line bg-paper">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-2 px-4 sm:px-8">
+        <button
+          type="button"
+          onClick={onMenuClick}
+          aria-label="Open menu"
+          className={`${ICON_BUTTON} -ml-2.5 lg:hidden`}
+        >
+          <MenuIcon className="h-5 w-5" />
+        </button>
 
-            {/* Search bar */}
-            <div className="hidden sm:flex items-center bg-gray-100 dark:bg-gray-700 rounded-lg px-3 py-2 min-w-96">
-              <Search className="w-4 h-4 text-gray-400 mr-2" />
-              <input
-                type="text"
-                placeholder="Search competitors, reports... (press Enter)"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={handleSearchKeyDown}
-                className="bg-transparent border-none outline-none text-sm text-gray-700 dark:text-gray-200 placeholder-gray-400 flex-1"
-              />
-            </div>
-          </div>
+        <form onSubmit={handleSearch} role="search" className="min-w-0 max-w-sm flex-1">
+          <input
+            type="search"
+            aria-label="Find a competitor"
+            placeholder="Find a competitor"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="field"
+          />
+        </form>
 
-          {/* Right side */}
-          <div className="flex items-center space-x-3">
-            {/* Theme toggle */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={handleThemeToggle}
-              className="p-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-              title="Toggle theme"
-            >
-              {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-            </motion.button>
+        <div className="ml-auto flex items-center">
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => toast('No new notifications')}
+            aria-label="Notifications"
+            className={`${ICON_BUTTON} ml-1 hidden sm:block`}
+          >
+            <Bell className="h-5 w-5" />
+          </button>
 
-            {/* Notifications */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => toast('No new unread notifications', { icon: '🔔' })}
-              className="relative p-2 rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-              title="Notifications"
-            >
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
-            </motion.button>
-
-            {/* Profile dropdown */}
-            <div className="relative">
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => setProfileOpen(!profileOpen)}
-                className="flex items-center space-x-2 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-              >
-                <div className="w-8 h-8 bg-primary-600 rounded-full flex items-center justify-center text-white text-sm font-medium">
-                  {userDisplayName.charAt(0).toUpperCase()}
-                </div>
-                <span className="hidden md:block text-sm font-medium text-gray-700 dark:text-gray-200">
-                  {userDisplayName}
-                </span>
-              </motion.button>
-
-              {/* Dropdown menu */}
-              <AnimatePresence>
-                {profileOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.95, y: -10 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95, y: -10 }}
-                    className="absolute right-0 mt-2 w-56 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 py-2 z-50"
-                  >
-                    <div className="px-4 py-2 border-b border-gray-100 dark:border-gray-700">
-                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                        {userDisplayName}
-                      </p>
-                      <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
-                        {user?.email || 'authenticated user'}
-                      </p>
-                    </div>
-
-                    <div className="py-2">
-                      <button
-                        onClick={() => {
-                          setProfileOpen(false)
-                          router.push('/settings')
-                        }}
-                        className="flex items-center w-full px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-                      >
-                        <User className="w-4 h-4 mr-3" />
-                        Profile
-                      </button>
-                      <button
-                        onClick={() => {
-                          setProfileOpen(false)
-                          router.push('/settings')
-                        }}
-                        className="flex items-center w-full px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-                      >
-                        <Settings className="w-4 h-4 mr-3" />
-                        Settings
-                      </button>
-                    </div>
-
-                    <div className="border-t border-gray-100 dark:border-gray-700 py-2">
-                      <button
-                        onClick={() => {
-                          logout()
-                          setProfileOpen(false)
-                        }}
-                        className="flex items-center w-full px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                      >
-                        <LogOut className="w-4 h-4 mr-3" />
-                        Sign out
-                      </button>
-                    </div>
-                  </motion.div>
+          <Menu
+            label={`Account menu for ${displayName}`}
+            trigger={<span className="block max-w-[6rem] truncate sm:max-w-[12rem]">{displayName}</span>}
+            triggerClassName="ml-1 rounded-[3px] px-2.5 py-2 text-sm font-medium hover:bg-panel"
+          >
+            {(close) => (
+              <>
+                {user?.email && (
+                  <p className="truncate border-b border-line px-4 pb-2.5 pt-1 text-sm text-muted">
+                    {user.email}
+                  </p>
                 )}
-              </AnimatePresence>
-            </div>
-          </div>
+                <button
+                  type="button"
+                  className="menu-item mt-1"
+                  onClick={() => {
+                    close()
+                    router.push('/settings')
+                  }}
+                >
+                  Settings
+                </button>
+                <button type="button" className="menu-item" onClick={logout}>
+                  Sign out
+                </button>
+              </>
+            )}
+          </Menu>
         </div>
       </div>
     </header>

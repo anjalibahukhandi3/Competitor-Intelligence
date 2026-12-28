@@ -11,7 +11,7 @@ A competitor monitoring prototype with a FastAPI API, PostgreSQL persistence, Ce
 - Asynchronous reports and PDF download
 - Dashboard, monitoring, reports, analytics, and theme preference screens
 
-Monitoring is currently a global daily schedule. Per-competitor monitored URL lists and frequency controls are not implemented. Password recovery, email verification, login rate limiting, profile editing, and notification preferences are also not implemented. The unused MCP adapter modules intentionally fail instead of returning fabricated results; production scraping and research use the direct Firecrawl and Tavily clients.
+Monitoring is currently a global daily schedule. Per-competitor monitored URL lists and frequency controls are not implemented. Password recovery, email verification, login rate limiting, profile editing, and notification preferences are also not implemented. Scraping and research use the direct Firecrawl and Tavily clients.
 
 ## Local development
 

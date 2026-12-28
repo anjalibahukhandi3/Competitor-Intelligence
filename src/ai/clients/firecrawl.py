@@ -9,6 +9,7 @@ import structlog
 
 from src.ai.exceptions import AIConfigurationException, FirecrawlException
 from src.config import settings
+from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
 
 logger = structlog.get_logger(__name__)
 
@@ -22,10 +23,7 @@ class FirecrawlClient:
         self.api_key = api_key or settings.external.firecrawl_api_key
         self.timeout = timeout
 
-    def _is_key_valid(self) -> bool:
-        return bool(self.api_key and not self.api_key.startswith("your_"))
-
-    async def scrape(self, url: str, retries: int = 3) -> dict[str, str]:
+    async def scrape(self, url: str, retries: int = 3) -> dict[str, str | int | None]:
         """Scrapes a URL and returns its markdown content and page metadata.
 
         Parameters
@@ -37,12 +35,13 @@ class FirecrawlClient:
 
         Returns
         -------
-        dict[str, str]
-            Dictionary containing 'markdown', 'title', and 'description'.
+        dict[str, str | int | None]
+            Dictionary containing 'markdown', 'title', 'description', and
+            'status_code' (the HTTP status of the scraped page, when known).
         """
         log = logger.bind(target_url=url, client="FirecrawlClient")
 
-        if not self._is_key_valid():
+        if not is_api_key_configured(self.api_key):
             log.warning("Firecrawl API key is missing or default placeholder")
             raise AIConfigurationException("Firecrawl API key is not configured.")
 
@@ -84,6 +83,7 @@ class FirecrawlClient:
                             "markdown": markdown,
                             "title": title,
                             "description": description,
+                            "status_code": metadata.get("statusCode"),
                         }
 
                     log.warning(
@@ -92,7 +92,7 @@ class FirecrawlClient:
                         duration_ms=duration_ms,
                     )
 
-                    if response.status_code in (429, 500, 502, 503, 504) and attempt < retries:
+                    if response.status_code in RETRYABLE_STATUS_CODES and attempt < retries:
                         await asyncio.sleep(2 ** attempt)
                         continue
 

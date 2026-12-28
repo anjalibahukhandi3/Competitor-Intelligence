@@ -2,7 +2,7 @@ import axios from 'axios'
 import Cookies from 'js-cookie'
 import toast from 'react-hot-toast'
 import { API_BASE_URL, STORAGE_KEYS } from '@/utils/constants'
-import { isTokenExpired } from '@/utils/helpers'
+import { getErrorMessage, isTokenExpired } from '@/utils/helpers'
 
 // ─────────────────────────────────────────────
 // Axios Instance
@@ -71,13 +71,9 @@ api.interceptors.response.use(
       return Promise.reject(error)
     }
 
-    // Show toast for all other errors (skip on 401 to avoid flash before redirect)
-    if (typeof window !== 'undefined') {
-      const message =
-        error.response?.data?.detail ||
-        error.message ||
-        'Something went wrong'
-      toast.error(message)
+    // Show a toast for all other errors, unless the caller reports its own
+    if (typeof window !== 'undefined' && !error.config?.skipErrorToast) {
+      toast.error(getErrorMessage(error))
     }
 
     return Promise.reject(error)
@@ -95,7 +91,9 @@ export const authApi = {
    * No user object, no refresh token.
    */
   login: async (credentials) => {
-    const response = await api.post('/auth/login', credentials)
+    const response = await api.post('/auth/login', credentials, {
+      skipErrorToast: true,
+    })
     const { access_token } = response.data
     setAccessToken(access_token)
     return response.data
@@ -107,7 +105,9 @@ export const authApi = {
    * Backend UserCreate only accepts: { email, password }
    */
   register: async (userData) => {
-    const response = await api.post('/auth/register', userData)
+    const response = await api.post('/auth/register', userData, {
+      skipErrorToast: true,
+    })
     return response.data
   },
 
@@ -149,7 +149,10 @@ export const reportsApi = {
   listForCompetitor: (competitorId, page = 1, size = 20) =>
     api.get(`/reports/${competitorId}/list`, { params: { page, size } }),
   download: (reportId) =>
-    api.get(`/reports/${reportId}/download`, { responseType: 'blob' }),
+    api.get(`/reports/${reportId}/download`, {
+      responseType: 'blob',
+      skipErrorToast: true,
+    }),
 }
 
 // ─────────────────────────────────────────────
@@ -164,8 +167,8 @@ export const reportsApi = {
 // ─────────────────────────────────────────────
 
 export const monitoringApi = {
-  /** Trigger a manual monitoring run for one or all of the caller's competitors */
-  runMonitoring: (competitorIds = null) =>
+  /** Trigger a manual run. An empty list means every active competitor; null is rejected. */
+  runMonitoring: (competitorIds = []) =>
     api.post('/monitor/run', { competitor_ids: competitorIds }),
 
   /** Get the intelligence timeline for a competitor */

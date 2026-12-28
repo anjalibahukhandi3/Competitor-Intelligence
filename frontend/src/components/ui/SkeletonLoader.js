@@ -1,21 +1,13 @@
-'use client'
-
-import { motion } from 'framer-motion'
-
-export default function SkeletonLoader({ className = '', variant = 'rectangular' }) {
-  const variants = {
-    text: 'h-4 rounded',
-    rectangular: 'h-32 rounded-lg',
-    circular: 'rounded-full aspect-square',
-    card: 'h-48 rounded-xl'
-  }
-
+/** Placeholder rows shown while a list loads. */
+export default function SkeletonLoader({ count = 3, height = '64px' }) {
   return (
-    <motion.div
-      className={`bg-gray-200 dark:bg-gray-700 animate-pulse ${variants[variant]} ${className}`}
-      initial={{ opacity: 0.6 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 1, repeat: Infinity, repeatType: 'reverse' }}
-    />
+    <div role="status" aria-label="Loading" className="divide-y divide-line">
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="flex flex-col justify-center gap-2" style={{ height }}>
+          <div className="h-3 w-2/5 animate-pulse bg-line" />
+          <div className="h-3 w-3/5 animate-pulse bg-panel" />
+        </div>
+      ))}
+    </div>
   )
 }

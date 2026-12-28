@@ -1,20 +1,24 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
-import {
-  BarChart3,
-  TrendingUp,
-  Users,
-  Activity,
-  Tag,
-  Flag,
-  Globe,
-  PieChart as PieIcon,
-} from 'lucide-react'
-import Card from '@/components/ui/Card'
+import Link from 'next/link'
+import ActivityBlocks from '@/components/analytics/ActivityBlocks'
+import Figures from '@/components/ui/Figures'
+import PageHeader from '@/components/ui/PageHeader'
+import Section from '@/components/ui/Section'
 import SkeletonLoader from '@/components/ui/SkeletonLoader'
 import { competitorsApi, monitoringApi } from '@/services/api'
+import { IMPACT_LEVELS } from '@/utils/constants'
+
+/** Returns [name, count] pairs, largest first. */
+function countBy(items, getName) {
+  const counts = {}
+  for (const item of items) {
+    const name = getName(item)
+    counts[name] = (counts[name] || 0) + 1
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])
+}
 
 export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true)
@@ -22,243 +26,121 @@ export default function AnalyticsPage() {
   const [changes, setChanges] = useState([])
 
   useEffect(() => {
-    const fetchAnalyticsData = async () => {
-      setLoading(true)
-      try {
-        const [compRes, changeRes] = await Promise.all([
-          competitorsApi.getAll(1, 100).catch(() => ({ data: { items: [] } })),
-          monitoringApi.getChanges(100).catch(() => ({ data: { items: [] } })),
-        ])
-
-        const compItems = compRes.data?.items || []
-        const changeItems = changeRes.data?.items || []
-
-        setCompetitors(compItems)
-        setChanges(changeItems)
-      } catch (err) {
-        console.error('Failed to load analytics:', err)
-      } finally {
-        setLoading(false)
-      }
+    const fetchAnalytics = async () => {
+      const [competitorItems, changeItems] = await Promise.all([
+        competitorsApi.getAll(1, 100).then((res) => res.data.items).catch(() => []),
+        monitoringApi.getChanges(100).then((res) => res.data.items).catch(() => []),
+      ])
+      setCompetitors(competitorItems)
+      setChanges(changeItems)
+      setLoading(false)
     }
 
-    fetchAnalyticsData()
+    fetchAnalytics()
   }, [])
 
-  // Aggregate Metrics
-  const totalCompetitors = competitors.length
-  const activeCompetitors = competitors.filter(
-    (c) => c.is_active !== false
-  ).length
-
-  // Industry breakdown
-  const industryCounts = competitors.reduce((acc, c) => {
-    const ind = c.industry?.trim() || 'Unspecified'
-    acc[ind] = (acc[ind] || 0) + 1
-    return acc
-  }, {})
-
-  // Impact level breakdown
-  const impactCounts = changes.reduce((acc, ch) => {
-    const score = Number(ch.impact_score)
-    const imp = Number.isFinite(score)
-      ? score >= 0.7 ? 'High' : score >= 0.4 ? 'Medium' : 'Low'
-      : 'Unknown'
-    acc[imp] = (acc[imp] || 0) + 1
-    return acc
-  }, {})
-
-  // Category breakdown
-  const categoryCounts = changes.reduce((acc, ch) => {
-    const cat = ch.category || 'General'
-    acc[cat] = (acc[cat] || 0) + 1
-    return acc
-  }, {})
+  const nameById = Object.fromEntries(competitors.map((c) => [c.id, c.company_name]))
+  const industries = countBy(competitors, (c) => c.industry?.trim() || 'Not set')
+  const namedIndustries = industries.filter(([name]) => name !== 'Not set')
+  // Impact is an ordered scale, so it keeps its order instead of sorting by count.
+  const impacts = countBy(changes, (c) => c.impact_score || 'Medium').sort(
+    ([a], [b]) => IMPACT_LEVELS.indexOf(a) - IMPACT_LEVELS.indexOf(b)
+  )
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-6 max-w-7xl mx-auto pb-12"
-    >
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-3">
-          Analytics & Market Intelligence
-        </h1>
-        <p className="text-gray-600 dark:text-gray-400 mt-1 text-sm">
-          Dynamic breakdown of monitored competitor profiles and detected change events
-        </p>
-      </div>
+    <>
+      <PageHeader
+        title="Analytics"
+        description="Based on your competitor list and up to 100 of the latest changes."
+      />
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <SkeletonLoader count={6} height="140px" className="rounded-xl" />
-        </div>
+        <SkeletonLoader count={6} height="88px" />
       ) : (
         <>
-          {/* Top KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            <Card className="p-5 flex items-center space-x-4">
-              <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 flex items-center justify-center font-bold">
-                <Users className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                  {totalCompetitors}
-                </p>
-                <p className="text-xs text-gray-500 font-medium">
-                  Tracked Competitors
-                </p>
-              </div>
-            </Card>
+          <Figures
+            items={[
+              { label: 'Competitors', value: competitors.length },
+              {
+                label: 'Being monitored',
+                value: competitors.filter((c) => c.is_active !== false).length,
+              },
+              { label: 'Changes', value: changes.length },
+              { label: 'Industries', value: namedIndustries.length },
+            ]}
+          />
 
-            <Card className="p-5 flex items-center space-x-4">
-              <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 flex items-center justify-center font-bold">
-                <Activity className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                  {activeCompetitors}
-                </p>
-                <p className="text-xs text-gray-500 font-medium">
-                  Active Monitoring
-                </p>
-              </div>
-            </Card>
-
-            <Card className="p-5 flex items-center space-x-4">
-              <div className="w-12 h-12 rounded-xl bg-orange-50 dark:bg-orange-900/30 text-orange-600 flex items-center justify-center font-bold">
-                <TrendingUp className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                  {changes.length}
-                </p>
-                <p className="text-xs text-gray-500 font-medium">
-                  Detected Events
-                </p>
-              </div>
-            </Card>
-
-            <Card className="p-5 flex items-center space-x-4">
-              <div className="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 flex items-center justify-center font-bold">
-                <PieIcon className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                  {Object.keys(industryCounts).length}
-                </p>
-                <p className="text-xs text-gray-500 font-medium">
-                  Industries Covered
-                </p>
-              </div>
-            </Card>
+          <div className="mt-12">
+            <ActivityBlocks changes={changes} competitors={competitors} />
           </div>
 
-          {/* Breakdown Grids */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {/* Industry Distribution */}
-            <Card className="p-6">
-              <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-                <Tag className="w-4 h-4 text-blue-500" />
-                Industry Distribution
-              </h3>
-              {Object.keys(industryCounts).length === 0 ? (
-                <p className="text-xs text-gray-400">No industry data yet</p>
-              ) : (
-                <div className="space-y-3">
-                  {Object.entries(industryCounts).map(([ind, count]) => {
-                    const percent = Math.round((count / (totalCompetitors || 1)) * 100)
-                    return (
-                      <div key={ind} className="space-y-1">
-                        <div className="flex justify-between text-xs font-semibold text-gray-700 dark:text-gray-300">
-                          <span>{ind}</span>
-                          <span>{count} ({percent}%)</span>
-                        </div>
-                        <div className="w-full bg-gray-100 dark:bg-gray-700 h-2 rounded-full overflow-hidden">
-                          <div
-                            className="bg-blue-600 h-full rounded-full"
-                            style={{ width: `${percent}%` }}
-                          />
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </Card>
-
-            {/* Change Impact Levels */}
-            <Card className="p-6">
-              <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-orange-500" />
-                Change Impact Breakdown
-              </h3>
-              {Object.keys(impactCounts).length === 0 ? (
-                <p className="text-xs text-gray-400">No change impact events yet</p>
-              ) : (
-                <div className="space-y-3">
-                  {Object.entries(impactCounts).map(([imp, count]) => {
-                    const percent = Math.round((count / (changes.length || 1)) * 100)
-                    return (
-                      <div key={imp} className="space-y-1">
-                        <div className="flex justify-between text-xs font-semibold text-gray-700 dark:text-gray-300">
-                          <span>{imp} Impact</span>
-                          <span>{count} ({percent}%)</span>
-                        </div>
-                        <div className="w-full bg-gray-100 dark:bg-gray-700 h-2 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              imp.toLowerCase() === 'high'
-                                ? 'bg-red-500'
-                                : imp.toLowerCase() === 'medium'
-                                ? 'bg-orange-500'
-                                : 'bg-blue-500'
-                            }`}
-                            style={{ width: `${percent}%` }}
-                          />
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </Card>
-
-            {/* Category Breakdown */}
-            <Card className="p-6">
-              <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-4 flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-purple-500" />
-                Detected Change Categories
-              </h3>
-              {Object.keys(categoryCounts).length === 0 ? (
-                <p className="text-xs text-gray-400">No category events yet</p>
-              ) : (
-                <div className="space-y-3">
-                  {Object.entries(categoryCounts).map(([cat, count]) => {
-                    const percent = Math.round((count / (changes.length || 1)) * 100)
-                    return (
-                      <div key={cat} className="space-y-1">
-                        <div className="flex justify-between text-xs font-semibold text-gray-700 dark:text-gray-300">
-                          <span>{cat}</span>
-                          <span>{count} ({percent}%)</span>
-                        </div>
-                        <div className="w-full bg-gray-100 dark:bg-gray-700 h-2 rounded-full overflow-hidden">
-                          <div
-                            className="bg-purple-600 h-full rounded-full"
-                            style={{ width: `${percent}%` }}
-                          />
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </Card>
+          <div className="mt-12 grid gap-x-14 gap-y-12 md:grid-cols-2">
+            <Breakdown
+              title="Changes by competitor"
+              rows={countBy(changes, (c) => nameById[c.competitor_id] || 'Other')}
+              total={changes.length}
+              emptyText="No changes found yet."
+            />
+            <Breakdown
+              title="Changes by category"
+              rows={countBy(changes, (c) => c.category)}
+              hrefFor={(name) => `/monitoring?category=${encodeURIComponent(name)}`}
+              total={changes.length}
+              emptyText="No changes found yet."
+            />
+            <Breakdown
+              title="Changes by impact"
+              rows={impacts}
+              hrefFor={(name) => `/monitoring?impact=${encodeURIComponent(name)}`}
+              total={changes.length}
+              emptyText="No changes found yet."
+            />
+            <Breakdown
+              title="Competitors by industry"
+              rows={industries}
+              total={competitors.length}
+              emptyText="No competitors yet."
+            />
           </div>
         </>
       )}
-    </motion.div>
+    </>
+  )
+}
+
+/** Bars with counts. With hrefFor, each row opens the changes behind it. */
+function Breakdown({ title, rows, total, emptyText, hrefFor }) {
+  const max = Math.max(1, ...rows.map(([, count]) => count))
+
+  return (
+    <Section title={title}>
+      {rows.length === 0 ? (
+        <p className="py-5 text-muted">{emptyText}</p>
+      ) : (
+        <ul className="mt-4 space-y-3.5">
+          {rows.map(([name, count], index) => (
+            <li key={name} className="group">
+              <div className="flex justify-between gap-4 text-sm">
+                {hrefFor ? (
+                  <Link href={hrefFor(name)} className="link">{name}</Link>
+                ) : (
+                  <span>{name}</span>
+                )}
+                <span className="whitespace-nowrap tabular-nums">
+                  {count}
+                  <span className="ml-2 inline-block w-10 text-right text-muted">
+                    {Math.round((count / total) * 100)}%
+                  </span>
+                </span>
+              </div>
+              <div
+                className="grow-x mt-1 h-2 bg-ink transition-colors group-hover:bg-mark"
+                style={{ width: `${(count / max) * 100}%`, animationDelay: `${index * 60}ms` }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   )
 }

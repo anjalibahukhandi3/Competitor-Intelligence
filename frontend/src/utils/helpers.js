@@ -18,24 +18,44 @@ export const formatDateTime = (date) => {
   })
 }
 
-export const formatNumber = (number) => {
-  if (number === null || number === undefined) return '0'
-  return new Intl.NumberFormat('en-US').format(number)
+export const formatTime = (date) => {
+  if (!date) return ''
+  return new Date(date).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
 }
 
-export const truncateText = (text, length = 100) => {
-  if (!text || text.length <= length) return text
-  return text.substring(0, length) + '...'
+/** "Today", "Yesterday", or a date. */
+export const formatDay = (date) => {
+  const day = new Date(date)
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+
+  if (day.toDateString() === new Date().toDateString()) return 'Today'
+  if (day.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return formatDate(date)
 }
 
-export const generateAvatarUrl = (name) => {
-  if (!name) return ''
-  return `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=3b82f6&color=fff&size=128`
-}
+export const pluralize = (count, singular, plural = `${singular}s`) =>
+  `${count} ${count === 1 ? singular : plural}`
 
-export const capitalizeFirst = (str) => {
-  if (!str) return ''
-  return str.charAt(0).toUpperCase() + str.slice(1)
+export const stripProtocol = (url) =>
+  (url || '').replace(/^https?:\/\//, '').replace(/\/$/, '')
+
+/** Splits AI-written text into lines, without the bullets it arrives with. */
+export const toLines = (text) =>
+  (text || '')
+    .split('\n')
+    .map((line) => line.replace(/^\s*[•*-]\s+/, '').trim())
+    .filter(Boolean)
+
+/** Readable message from an API error. FastAPI sends `detail` as text or a list. */
+export const getErrorMessage = (error, fallback = 'Something went wrong') => {
+  const detail = error.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg
+  return error.message || fallback
 }
 
 export const parseJWT = (token) => {

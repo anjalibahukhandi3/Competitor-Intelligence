@@ -14,6 +14,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from src.domains.snapshots.services import SnapshotCapture
+
 
 def _fake_task_engine(mock_session: AsyncMock) -> tuple[MagicMock, MagicMock]:
     """Builds a (fake_engine, fake_session_maker) pair matching the shape of
@@ -88,7 +90,9 @@ class TestRunMonitoringPipelineAsync:
 
         fake_snapshot = MagicMock(id="snap-existing")
         fake_snapshot_service = MagicMock()
-        fake_snapshot_service.take_snapshot = AsyncMock(return_value=(fake_snapshot, False))
+        fake_snapshot_service.capture_snapshot = AsyncMock(
+            return_value=SnapshotCapture(fake_snapshot, fake_snapshot, is_new=False)
+        )
 
         mock_session = AsyncMock()
         fake_engine, fake_session_maker = _fake_task_engine(mock_session)
@@ -102,20 +106,23 @@ class TestRunMonitoringPipelineAsync:
         fake_engine.dispose.assert_awaited_once()
 
     async def test_pipeline_creates_change_events_for_new_snapshot(self) -> None:
-        """_run_monitoring_pipeline calls detect_and_record_changes when previous snapshot exists."""
+        """_run_monitoring_pipeline saves the snapshot together with the changes found in it."""
         from src.jobs.tasks import _run_monitoring_pipeline
 
         fake_new_snapshot = MagicMock(id="snap-new")
         fake_prev_snapshot = MagicMock(id="snap-prev")
 
         fake_snapshot_repo = AsyncMock()
-        fake_snapshot_repo.get_previous_by_competitor.return_value = fake_prev_snapshot
+        fake_snapshot_repo.create_with_events.return_value = fake_new_snapshot
 
         fake_snapshot_service = MagicMock()
-        fake_snapshot_service.take_snapshot = AsyncMock(return_value=(fake_new_snapshot, True))
+        fake_snapshot_service.capture_snapshot = AsyncMock(
+            return_value=SnapshotCapture(fake_new_snapshot, fake_prev_snapshot, is_new=True)
+        )
 
         fake_change_detector = MagicMock()
-        fake_change_detector.detect_and_record_changes = AsyncMock(return_value=[MagicMock(), MagicMock()])
+        found = [MagicMock(), MagicMock()]
+        fake_change_detector.detect_changes = AsyncMock(return_value=found)
 
         mock_session = AsyncMock()
         fake_engine, fake_session_maker = _fake_task_engine(mock_session)
@@ -128,5 +135,6 @@ class TestRunMonitoringPipelineAsync:
             result = await _run_monitoring_pipeline("comp-001")
 
         assert result.get("change_count") == 2
+        fake_snapshot_repo.create_with_events.assert_awaited_once_with(fake_new_snapshot, found)
         assert result.get("skipped") is False
         fake_engine.dispose.assert_awaited_once()

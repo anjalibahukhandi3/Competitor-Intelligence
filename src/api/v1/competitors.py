@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_current_user
+from src.api.errors import service_errors_as_http
 from src.database import get_db
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.competitors.schemas import (
@@ -84,15 +85,10 @@ async def get_competitor(
 ) -> CompetitorResponse:
     """Returns a single competitor. Only the owner can access it."""
     service = _get_service(db)
-    try:
+    with service_errors_as_http():
         return await service.get_competitor(
             competitor_id=competitor_id, user_id=current_user.id
         )
-    except ValueError as e:
-        msg = str(e)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
 
 # ---------------------------------------------------------------------------
@@ -112,15 +108,10 @@ async def update_competitor(
 ) -> CompetitorResponse:
     """Applies partial changes to a competitor profile. Only supplied fields are updated."""
     service = _get_service(db)
-    try:
+    with service_errors_as_http():
         return await service.update_competitor(
             competitor_id=competitor_id, user_id=current_user.id, data=data
         )
-    except ValueError as e:
-        msg = str(e)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 
 
 # ---------------------------------------------------------------------------
@@ -138,14 +129,9 @@ async def delete_competitor(
 ) -> dict:
     """Permanently removes a competitor profile. Only the owner can delete it."""
     service = _get_service(db)
-    try:
+    with service_errors_as_http():
         await service.delete_competitor(
             competitor_id=competitor_id, user_id=current_user.id
         )
         return {"message": "Competitor deleted successfully"}
-    except ValueError as e:
-        msg = str(e)
-        if "not found" in msg.lower():
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
 

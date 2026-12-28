@@ -11,7 +11,7 @@
                         <li>{{ item }}</li>
                         {% endfor %}
                         {% else %}
-                        <li>{{ strengths or "Internal competitive strengths identified by AI analysis." }}</li>
+                        <li>No data was collected.</li>
                         {% endif %}
                     </ul>
                 </div>
@@ -25,7 +25,7 @@
                         <li>{{ item }}</li>
                         {% endfor %}
                         {% else %}
-                        <li>{{ weaknesses or "Internal competitive weaknesses identified by AI analysis." }}</li>
+                        <li>No data was collected.</li>
                         {% endif %}
                     </ul>
                 </div>
@@ -41,7 +41,7 @@
                         <li>{{ item }}</li>
                         {% endfor %}
                         {% else %}
-                        <li>{{ opportunities or "External market opportunities identified by AI analysis." }}</li>
+                        <li>No data was collected.</li>
                         {% endif %}
                     </ul>
                 </div>
@@ -55,7 +55,7 @@
                         <li>{{ item }}</li>
                         {% endfor %}
                         {% else %}
-                        <li>{{ threats or "External competitive threats identified by AI analysis." }}</li>
+                        <li>No data was collected.</li>
                         {% endif %}
                     </ul>
                 </div>

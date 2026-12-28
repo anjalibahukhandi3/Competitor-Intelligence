@@ -1,3 +1,9 @@
+"""Replaces one user's competitors with demo companies, each with a finished report.
+
+WARNING: this first deletes every competitor and report of ``target_user_id``.
+Run it from the project root against a development database only.
+"""
+
 import asyncio
 import uuid
 from datetime import datetime, timedelta
@@ -57,6 +63,7 @@ async def create_test_data():
             },
         ]
 
+        generator = PDFReportGenerator()
         for company in test_companies:
             comp_id = str(uuid.uuid4())
             competitor = Competitor(
@@ -94,7 +101,6 @@ async def create_test_data():
             await db.flush()
 
             try:
-                generator = PDFReportGenerator()
                 pdf_path = generator.generate_pdf(report=report)
                 report.pdf_path = pdf_path
                 print(f"Created {company['name']} with report {report_id[:8]}...")
@@ -105,4 +111,6 @@ async def create_test_data():
         print('All test companies created successfully!')
         break
 
-asyncio.run(create_test_data())
+
+if __name__ == "__main__":
+    asyncio.run(create_test_data())
