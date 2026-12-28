@@ -1,5 +1,7 @@
+import asyncio
+from collections.abc import Awaitable
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 import structlog
@@ -88,12 +90,34 @@ async def add_security_headers(request: Request, call_next):
         response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     return response
 
+async def _is_reachable(check: Awaitable[None]) -> bool:
+    """Runs one connection check. No answer within two seconds counts as unreachable."""
+    try:
+        async with asyncio.timeout(2):
+            await check
+    except Exception:  # noqa: BLE001 - every failure means the same here; the check logs it
+        return False
+    return True
+
+
 # Root Endpoint
 @app.get("/", tags=["Health"])
-async def root_health_check():
-    """Simple health-check endpoint for system pinging."""
+async def root_health_check(response: Response):
+    """Reports whether the API can reach the database and Redis.
+
+    Answers 503 when it cannot, so Docker and uptime monitors notice.
+    """
+    database_ok, redis_ok = await asyncio.gather(
+        _is_reachable(verify_db_connection()),
+        _is_reachable(redis_manager.verify_connection()),
+    )
+    healthy = database_ok and redis_ok
+    if not healthy:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return {
-        "status": "healthy",
+        "status": "healthy" if healthy else "unhealthy",
+        "database": "ok" if database_ok else "unreachable",
+        "redis": "ok" if redis_ok else "unreachable",
         "app": settings.project_name,
         "env": settings.env
     }

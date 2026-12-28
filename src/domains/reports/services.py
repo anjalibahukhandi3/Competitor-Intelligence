@@ -7,24 +7,42 @@ live here.  The service communicates with the outside world through:
   - Repositories     (async DB access via injected repo objects)
   - Celery tasks     (fire-and-forget via .delay(); the task runs in a
                       separate worker process and manages its own DB session)
-  - ValueError       (the only exception type raised here — routers catch
-                      it and convert to the appropriate HTTPException)
+  - ValueError       (routers catch it and convert to the appropriate
+                      HTTPException)
+  - QueueUnavailableException  (Redis is down; answered with a 503)
 
 Architecture rule: all HTTP exceptions, FastAPI dependencies, and raw DB
-sessions stay outside this layer. Only ValueError is raised here.
+sessions stay outside this layer.
 """
 
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 
+import structlog
+
+from src.exceptions import QueueUnavailableException
 from src.domains.competitors.repositories import CompetitorRepository
-from src.domains.reports.models import Report, REPORT_STATUS_PENDING, REPORT_STATUS_FAILED
+from src.domains.reports.models import (
+    REPORT_STATUS_FAILED,
+    REPORT_STATUS_PENDING,
+    REPORT_STATUS_PROCESSING,
+    Report,
+)
 from src.domains.reports.repositories import ReportRepository
 from src.domains.reports.schemas import (
     ReportListResponse,
     ReportResponse,
     ReportTriggerResponse,
 )
+
+logger = structlog.get_logger(__name__)
+
+#: A report still unfinished after this long has lost its job, for example
+#: because Redis was reset. All retries of one report take under an hour, and
+#: the rest leaves room for a long queue. If the job does run later after all,
+#: it still completes the report.
+UNFINISHED_REPORT_LIMIT = timedelta(hours=6)
 
 
 class ReportService:
@@ -61,6 +79,18 @@ class ReportService:
             raise ValueError("Access denied")
         return competitor
 
+    async def _fail_abandoned(self, reports: list[Report]) -> None:
+        """Marks reports as failed when nothing will finish them any more."""
+        oldest_allowed = datetime.now(timezone.utc) - UNFINISHED_REPORT_LIMIT
+        for report in reports:
+            if (
+                report.status in (REPORT_STATUS_PENDING, REPORT_STATUS_PROCESSING)
+                and report.created_at < oldest_allowed
+            ):
+                logger.warning("Abandoned report marked as failed", report_id=report.id)
+                report.status = REPORT_STATUS_FAILED
+                await self.report_repo.update(report)
+
     # ------------------------------------------------------------------
     # trigger_report
     # ------------------------------------------------------------------
@@ -73,10 +103,10 @@ class ReportService:
         Workflow
         --------
         1. Verify the competitor exists and belongs to the user.
-        2. Create a new Report ORM object with status='pending'.
-        3. Persist via repo (INSERT → commit → refresh).
-        4. Enqueue generate_report_task.delay(report.id) — a non-blocking,
-           fire-and-forget push of a JSON message to the Redis broker.
+        2. Check that the job queue is reachable, so that no report is created
+           that nothing will finish.
+        3. Persist a new Report with status='pending'.
+        4. Queue generate_report_task for it.
            The Celery worker picks it up independently and advances the
            status through: pending → processing → completed | failed.
         5. Return ReportTriggerResponse immediately (HTTP 202) — the client
@@ -87,6 +117,9 @@ class ReportService:
             celery_app  →  tasks  →  services  (cycle if imported at top level)
         """
         await self._get_verified_competitor(competitor_id, user_id)
+
+        from src.jobs.queue import enqueue, ensure_queue_available  # noqa: PLC0415
+        await ensure_queue_available()
 
         report = Report(
             id=str(uuid.uuid4()),
@@ -103,8 +136,8 @@ class ReportService:
         #   AI integrations inside tasks may import back into services.
         from src.jobs.tasks import generate_report_task  # noqa: PLC0415
         try:
-            generate_report_task.delay(report.id)
-        except Exception:
+            await enqueue(generate_report_task, report.id)
+        except QueueUnavailableException:
             report.status = REPORT_STATUS_FAILED
             await self.report_repo.update(report)
             raise
@@ -135,6 +168,7 @@ class ReportService:
 
         # Ownership is on the competitor, not the report directly
         await self._get_verified_competitor(report.competitor_id, user_id)
+        await self._fail_abandoned([report])
 
         return ReportResponse.model_validate(report)
 
@@ -193,6 +227,7 @@ class ReportService:
         # if the report volume per competitor grows large.
         offset = (page - 1) * size
         page_items = all_reports[offset : offset + size]
+        await self._fail_abandoned(page_items)
 
         return ReportListResponse(
             items=[ReportResponse.model_validate(r) for r in page_items],

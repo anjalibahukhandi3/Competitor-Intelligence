@@ -34,7 +34,10 @@ async def test_manual_monitoring_defaults_to_only_callers_active_competitors():
         competitor_repository=competitors,
     )
 
-    with patch("src.jobs.tasks.run_competitor_monitoring_task.delay") as enqueue:
+    with (
+        patch("src.jobs.queue.ensure_queue_available"),
+        patch("src.jobs.tasks.run_competitor_monitoring_task.delay") as enqueue,
+    ):
         result = await service.run_monitoring("user-a")
 
     assert result.competitor_ids == ["owned-competitor"]

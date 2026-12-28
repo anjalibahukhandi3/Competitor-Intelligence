@@ -504,9 +504,11 @@ class MonitoringService:
             )
 
         # Enqueue one Celery task per competitor (fire-and-forget)
+        from src.jobs.queue import enqueue, ensure_queue_available  # noqa: PLC0415
         from src.jobs.tasks import run_competitor_monitoring_task  # noqa: PLC0415
+        await ensure_queue_available()
         for cid in competitor_ids:
-            run_competitor_monitoring_task.delay(cid)
+            await enqueue(run_competitor_monitoring_task, cid)
 
         logger.info("Monitoring tasks enqueued", count=len(competitor_ids))
         return MonitoringRunResult(

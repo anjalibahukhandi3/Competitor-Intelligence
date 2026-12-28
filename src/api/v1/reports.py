@@ -90,6 +90,7 @@ async def trigger_report(
     - **202 Accepted** — report job was accepted and is queued.
     - **404 Not Found** — competitor_id does not exist.
     - **403 Forbidden** — competitor belongs to a different user.
+    - **503 Service Unavailable** — the job queue (Redis) cannot be reached.
     """
     service = _get_service(db)
     with service_errors_as_http():

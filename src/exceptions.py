@@ -16,6 +16,14 @@ class AIExecutionException(AppException):
     """Exception raised when an agent run, LLM, or scraper fails."""
     pass
 
+class QueueUnavailableException(AppException):
+    """Raised when a background job cannot be queued because Redis is unreachable."""
+    def __init__(self) -> None:
+        super().__init__(
+            "Background jobs are unavailable right now. Please try again in a few minutes.",
+            status_code=503,
+        )
+
 async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
     """Global exception handler for parsing custom AppExceptions to JSON responses."""
     logger.warning(
@@ -29,6 +37,7 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
         content={
             "success": False,
             "error": exc.message,
+            "detail": exc.message,
             "error_type": exc.__class__.__name__
         }
     )
