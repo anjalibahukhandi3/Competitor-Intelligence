@@ -136,7 +136,7 @@ class TestChangeDetector:
         mock_event_repo: AsyncMock,
         mock_gemini: AsyncMock,
     ) -> None:
-        """ChangeDetector returns [] and does NOT persist events if Gemini fails."""
+        """Preserve evidence without inventing an impact level when classification fails."""
         mock_gemini.extract_structured.side_effect = Exception("Gemini API error")
 
         prev = _make_snapshot("snap-prev", homepage="Old page", pricing="Old pricing")
@@ -149,8 +149,9 @@ class TestChangeDetector:
             new_snapshot=new,
         )
 
-        assert events == []
-        mock_event_repo.bulk_create.assert_not_awaited()
+        assert {event.category for event in events} == {"Homepage", "Pricing"}
+        assert all(event.impact_score == "Unknown" for event in events)
+        mock_event_repo.bulk_create.assert_awaited_once()
 
     async def test_detect_changes_sets_impact_score_from_gemini(
         self,

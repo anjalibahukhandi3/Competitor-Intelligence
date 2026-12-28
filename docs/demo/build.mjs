@@ -15,7 +15,7 @@ cpSync('../src', 'src', {
 const edit = (file, transform) => writeFileSync(file, transform(readFileSync(file, 'utf8')))
 writeFileSync('next.config.js', `module.exports = {
   output: 'export', basePath: '/Competitor-Intelligence', trailingSlash: true,
-  experimental: { cpus: 2 }
+  outputFileTracingRoot: __dirname, experimental: { cpus: 2 }
 }`)
 cpSync(new URL('./sample.js', import.meta.url), 'src/services/api.js')
 writeFileSync('src/contexts/AuthContext.js', `
@@ -29,7 +29,7 @@ export function useAuth() {
     user: {email: 'demo@example.com'}, logout: () => router.push('/') }
 }`)
 edit('src/app/page.js', s => s.replaceAll('/auth/register', '/dashboard')
-  .replaceAll('/auth/login', '/dashboard').replace('Log in', 'Demo')
+  .replaceAll('/auth/login', '/dashboard').replace('Log in', 'Open demo')
   .replace('Sign in', 'Open demo').replace('Get started', 'Try demo')
   .replace('Create your workspace', 'Explore sample data'))
 edit('src/components/layout/DashboardLayout.js', s => s.replace('<main className="p-6">',

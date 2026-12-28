@@ -11,7 +11,4 @@ frontend/node_modules
 frontend/.next
 frontend/.env*
 storage
-tests
-create_impressive_reports.py
-create_test_data.py
-regenerate_pdfs.py
+frontend/.preview-*

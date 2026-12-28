@@ -108,7 +108,6 @@ def make_mock_report_output() -> ReportGenerationAgentOutput:
         pricing_analysis="Premium pricing model.",
         feature_analysis="Feature complete.",
         market_position="Leader in space.",
-        raw_ai_response="{}",
         swot=SWOTAnalysis(
             strengths=["Strong engineering team"],
             weaknesses=["High pricing"],
@@ -242,6 +241,9 @@ class TestIntelligenceOrchestratorHappyPath:
 
         await orchestrator.run_pipeline()
 
+        import json
+        signals = json.loads(report.raw_ai_response)
+        assert {"research", "pricing", "news", "hiring", "swot"} <= signals.keys()
         fields = [
             report.summary,
             report.strengths,

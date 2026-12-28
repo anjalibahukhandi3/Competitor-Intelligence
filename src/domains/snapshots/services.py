@@ -24,6 +24,7 @@ import asyncio
 import structlog
 
 from src.ai.clients.firecrawl import FirecrawlClient
+from src.ai.exceptions import FirecrawlException, AIConfigurationException
 from src.ai.clients.gemini import GeminiClient
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.reports.repositories import ReportRepository
@@ -105,6 +106,8 @@ class SnapshotService:
             result = await self.firecrawl.scrape(website)
             homepage_md = result.get("markdown", "") or ""
             crawl_succeeded = True
+        except AIConfigurationException:
+            raise
         except Exception as exc:
             log.warning("Homepage crawl failed", error=str(exc))
 
@@ -119,20 +122,16 @@ class SnapshotService:
             log.warning("Pricing page crawl failed", error=str(exc))
 
         if not crawl_succeeded:
-            raise RuntimeError("All competitor page crawls failed; no snapshot was recorded")
+            raise FirecrawlException("All competitor page crawls failed; no snapshot was recorded")
 
-        # Compute content hash
-        raw = (homepage_md + pricing_md).encode("utf-8")
-        content_hash = hashlib.sha256(raw).hexdigest()
-
-        # Duplicate detection
-        is_duplicate = await self.snapshot_repo.exists_with_hash(competitor_id, content_hash)
-        if is_duplicate:
-            log.info("Snapshot skipped — content unchanged", content_hash=content_hash[:12])
-            existing = await self.snapshot_repo.get_latest_by_competitor(competitor_id)
-            # Return the latest snapshot if hash matches (should always exist)
-            if existing:
-                return existing, False
+        # A temporarily unavailable page is not evidence that its content was removed.
+        existing = await self.snapshot_repo.get_latest_by_competitor(competitor_id)
+        if existing:
+            homepage_md = homepage_md or existing.homepage_content or ""
+            pricing_md = pricing_md or existing.pricing_content or ""
+        content_hash = hashlib.sha256((homepage_md + pricing_md).encode("utf-8")).hexdigest()
+        if existing and existing.content_hash == content_hash:
+            return existing, False
 
         # Persist new snapshot
         snapshot = CompetitorSnapshot(
@@ -249,8 +248,14 @@ class ChangeDetector:
             diff_text=combined_diff,
         )
         if not analysis:
-            log.warning("Gemini classification returned no result — skipping event creation")
-            return []
+            # The snapshot is already committed. Keep an event even if classification failed.
+            pages = [name for name, diff in (("Homepage", homepage_diff), ("Pricing", pricing_diff)) if diff]
+            return await self.event_repo.bulk_create([
+                ChangeEvent(id=str(uuid.uuid4()), competitor_id=competitor_id,
+                            snapshot_id=new_snapshot.id, category=page, impact_score="Unknown",
+                            summary=f"{page} content changed. Automated assessment unavailable. Review the snapshot.")
+                for page in pages
+            ])
 
         log.info(
             "Changes classified",

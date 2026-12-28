@@ -91,7 +91,7 @@ ipython_config.py
 poetry.lock
 
 # uv
-uv.lock
+
 
 # PEP 582; project local packages (this directory should not be committed)
 __pypackages__/

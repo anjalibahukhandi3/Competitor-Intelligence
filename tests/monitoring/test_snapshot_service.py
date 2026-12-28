@@ -91,7 +91,7 @@ class TestSnapshotService:
     @pytest.fixture
     def mock_snapshot_repo(self) -> AsyncMock:
         repo = AsyncMock()
-        repo.exists_with_hash.return_value = False  # no duplicate by default
+        repo.get_latest_by_competitor.return_value = None
         repo.create.side_effect = lambda snap: snap
         return repo
 
@@ -126,7 +126,6 @@ class TestSnapshotService:
         mock_competitor_repo: AsyncMock,
     ) -> None:
         """SnapshotService skips creation when content hash already exists (no change)."""
-        mock_snapshot_repo.exists_with_hash.return_value = True
         existing = _make_fake_snapshot()
         mock_snapshot_repo.get_latest_by_competitor.return_value = existing
 
@@ -161,7 +160,8 @@ class TestSnapshotService:
         failing_firecrawl.scrape.side_effect = Exception("Connection timeout")
 
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, failing_firecrawl)
-        with pytest.raises(RuntimeError, match="All competitor page crawls failed"):
+        from src.ai.exceptions import FirecrawlException
+        with pytest.raises(FirecrawlException, match="All competitor page crawls failed"):
             await service.take_snapshot(COMPETITOR_ID)
         mock_snapshot_repo.create.assert_not_awaited()
 
@@ -208,3 +208,15 @@ class TestSnapshotService:
         expected_hash = _make_hash(HOMEPAGE_MD, PRICING_MD)
         assert snapshot.content_hash == expected_hash
         assert len(snapshot.content_hash) == 64  # SHA256 hex = 64 chars
+
+    async def test_return_to_old_price_and_partial_failure(
+        self, mock_snapshot_repo, mock_competitor_repo, mock_firecrawl
+    ):
+        service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
+        mock_snapshot_repo.get_latest_by_competitor.return_value = _make_fake_snapshot(pricing="$99")
+        snapshot, new = await service.take_snapshot(COMPETITOR_ID)
+        assert new and snapshot.pricing_content == PRICING_MD
+        mock_snapshot_repo.get_latest_by_competitor.return_value = snapshot
+        mock_firecrawl.scrape.side_effect = [{"markdown": "New headline"}, TimeoutError()]
+        current, new = await service.take_snapshot(COMPETITOR_ID)
+        assert new and current.pricing_content == PRICING_MD

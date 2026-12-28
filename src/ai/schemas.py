@@ -8,12 +8,6 @@ Design principles
   ``OrchestratorResult``, which maps 1-to-1 onto the Report ORM columns.
 - Adding a new agent means adding two models here and wiring them in the
   orchestrator — nothing else changes.
-
-Extensibility note
-------------------
-When real data sources (Firecrawl, Tavily, Claude) are added in Milestone 8,
-these models are the only place field shapes need to be adjusted.  The agent
-contracts, orchestrator, Celery task, and service layer remain unchanged.
 """
 
 from __future__ import annotations
@@ -143,6 +137,7 @@ class ReportGenerationAgentInput(BaseModel):
 # ---------------------------------------------------------------------------
 
 class ResearchAgentOutput(BaseModel):
+    source_urls: list[str] = Field(default_factory=list)
     """Structured findings from the competitor's homepage and product pages."""
 
     tagline: str = Field(description="The competitor's marketing tagline or value proposition")
@@ -165,6 +160,7 @@ class ResearchAgentOutput(BaseModel):
 
 
 class NewsAgentOutput(BaseModel):
+    source_urls: list[str] = Field(default_factory=list)
     """Curated news and press release intelligence."""
 
     items: list[NewsItem] = Field(description="List of relevant news items found")
@@ -179,6 +175,7 @@ class NewsAgentOutput(BaseModel):
 
 
 class PricingAgentOutput(BaseModel):
+    source_urls: list[str] = Field(default_factory=list)
     """Structured pricing intelligence."""
 
     tiers: list[PricingTier] = Field(description="All detected pricing tiers")
@@ -191,6 +188,7 @@ class PricingAgentOutput(BaseModel):
 
 
 class HiringAgentOutput(BaseModel):
+    source_urls: list[str] = Field(default_factory=list)
     """Job posting trend intelligence."""
 
     postings: list[JobPosting] = Field(description="All detected job postings")
@@ -218,7 +216,7 @@ class ReportGenerationAgentOutput(BaseModel):
     pricing_analysis: str = Field(description="Narrative analysis of their pricing strategy")
     feature_analysis: str = Field(description="Product feature comparison narrative")
     market_position: str = Field(description="Assessment of their market positioning")
-    raw_ai_response: str = Field(description="Full JSON of the aggregated signal for audit")
+    recommendations: list[str] = Field(default_factory=list, description="Evidence-based actions")
     swot: SWOTAnalysis = Field(description="Structured SWOT breakdown")
 
 

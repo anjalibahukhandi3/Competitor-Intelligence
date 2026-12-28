@@ -165,7 +165,7 @@ export const reportsApi = {
 
 export const monitoringApi = {
   /** Trigger a manual monitoring run for one or all of the caller's competitors */
-  runMonitoring: (competitorIds = null) =>
+  runMonitoring: (competitorIds = []) =>
     api.post('/monitor/run', { competitor_ids: competitorIds }),
 
   /** Get the intelligence timeline for a competitor */

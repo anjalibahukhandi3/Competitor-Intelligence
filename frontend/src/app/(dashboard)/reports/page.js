@@ -41,7 +41,7 @@ export default function ReportsPage() {
     try {
       const res = await competitorsApi.getAll(1, 100)
       const items = res.data?.items || (Array.isArray(res.data) ? res.data : [])
-      setCompetitors(items)
+      if (items.length) setCompetitors(items)
       return items
     } catch (err) {
       console.error('Error fetching competitors:', err)
@@ -102,6 +102,12 @@ export default function ReportsPage() {
   useEffect(() => {
     fetchReports()
   }, [fetchReports])
+
+  useEffect(() => {
+    if (!reports.some(r => ['pending','processing'].includes(r.status))) return
+    const timer = setTimeout(fetchReports, 10000)
+    return () => clearTimeout(timer)
+  }, [reports, fetchReports])
 
   const handleDownload = async (reportId, compName) => {
     setDownloadingId(reportId)
@@ -173,7 +179,7 @@ export default function ReportsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-3">
-            Intelligence Reports
+            Reports
             {!loading && (
               <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400 border border-purple-200/50">
                 {reports.length} Reports
@@ -181,7 +187,7 @@ export default function ReportsPage() {
             )}
           </h1>
           <p className="text-gray-600 dark:text-gray-400 mt-1 text-sm">
-            AI-generated deep-dive analysis reports & downloadable PDFs
+            Review research and track report status.
           </p>
         </div>
 

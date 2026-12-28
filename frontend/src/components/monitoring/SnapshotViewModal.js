@@ -103,13 +103,13 @@ export default function SnapshotViewModal({ isOpen, onClose, snapshotId }) {
           {/* Content Body */}
           <div className="p-4 rounded-xl bg-gray-900 text-gray-100 font-mono text-xs overflow-x-auto leading-relaxed max-h-96">
             {activeTab === 'homepage' ? (
-              snapshot.homepage_markdown ? (
-                <pre className="whitespace-pre-wrap">{snapshot.homepage_markdown}</pre>
+              snapshot.homepage_content ? (
+                <pre className="whitespace-pre-wrap">{snapshot.homepage_content}</pre>
               ) : (
                 <p className="text-gray-500 italic">No homepage content captured in this snapshot.</p>
               )
-            ) : snapshot.pricing_markdown ? (
-              <pre className="whitespace-pre-wrap">{snapshot.pricing_markdown}</pre>
+            ) : snapshot.pricing_content ? (
+              <pre className="whitespace-pre-wrap">{snapshot.pricing_content}</pre>
             ) : (
               <p className="text-gray-500 italic">No pricing content captured in this snapshot.</p>
             )}

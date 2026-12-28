@@ -94,21 +94,6 @@ class SnapshotRepository:
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
-    async def exists_with_hash(
-        self, competitor_id: str, content_hash: str
-    ) -> bool:
-        """Returns True if a snapshot with this exact hash already exists.
-
-        Used by SnapshotService to skip duplicate crawls when content has
-        not changed since the last snapshot.
-        """
-        stmt = select(func.count()).select_from(CompetitorSnapshot).where(
-            CompetitorSnapshot.competitor_id == competitor_id,
-            CompetitorSnapshot.content_hash == content_hash,
-        )
-        result = await self.db.execute(stmt)
-        return (result.scalar() or 0) > 0
-
     async def count_by_competitor(self, competitor_id: str) -> int:
         """Returns the total number of snapshots for a competitor."""
         stmt = (
@@ -164,7 +149,7 @@ class ChangeEventRepository:
     async def get_by_competitor(
         self,
         competitor_id: str,
-        limit: int = 100,
+        limit: int | None = 100,
         category: str | None = None,
     ) -> list[ChangeEvent]:
         """Returns change events for a competitor, newest first.

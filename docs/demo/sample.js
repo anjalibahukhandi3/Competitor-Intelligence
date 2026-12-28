@@ -21,13 +21,15 @@ function scan(company, i = -1) {
   const [, , , , category, description] = rows[i] || [,,,, 'Homepage', 'Sample scan found a new product headline.']
   changes.unshift({id:crypto.randomUUID(), competitor_id:company.id, detected_at,
     created_at:detected_at, timestamp:detected_at, category, description, title:category,
-    impact_level:['High','Medium','Low'][Math.abs(i)%3], summary:company.company_name + ' — ' + description})
+    impact_score:['High','Medium','Low'][Math.abs(i)%3], summary:company.company_name + ' — ' + description, event_type:'change', event_id:crypto.randomUUID()})
 }
 function report(competitor_id, hours = 0) {
   const last = changes.find(c => c.competitor_id === competitor_id)
   const item = {id:crypto.randomUUID(), competitor_id, created_at:ago(hours), status:'completed',
-    executive_summary:last?.summary || 'Sample report. Run a simulated scan to see an update.',
-    action_items:['Compare this update with the previous page.', 'Review the impact with the product team.']}
+    summary:last?.summary || 'Sample report. Run a simulated scan to see an update.',
+    market_position:'Sample analysis for '+companies.find(c=>c.id===competitor_id)?.company_name,
+    opportunities:'Compare the new offering with your customers’ most frequent requests.',
+    threats:'Review recent changes with the product team before your next sales briefing.'}
   reports.unshift(item)
   return result(item)
 }
@@ -56,7 +58,7 @@ export const reportsApi = {
 }
 export const monitoringApi = {
   getChanges:async (limit,category,impact) => list(changes.filter(c =>
-    (!category || category === c.category) && (!impact || impact === c.impact_level)),limit),
+    (!category || category === c.category) && (!impact || impact === c.impact_score)),limit),
   getTimeline:async id => list(changes.filter(c => c.competitor_id === id)),
   runMonitoring:async ids => {
     const targets = companies.filter(c => !ids || ids.includes(c.id))

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { FileText, Download, Eye, Calendar, Sparkles } from 'lucide-react'
+import { FileText, Download, Eye, Calendar } from 'lucide-react'
 import { formatDate } from '@/utils/helpers'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
@@ -117,7 +117,7 @@ export default function RecentReports() {
           </div>
           <div>
             <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-              Recent Reports
+              Recent reports
             </h3>
             <p className="text-sm text-gray-600 dark:text-gray-400">
               Your latest competitor analysis reports
@@ -139,7 +139,7 @@ export default function RecentReports() {
         <SkeletonLoader count={3} height="70px" className="rounded-lg" />
       ) : reports.length === 0 ? (
         <div className="text-center py-8 text-gray-500 dark:text-gray-400 text-sm">
-          <Sparkles className="w-8 h-8 mx-auto text-purple-400 mb-2 opacity-60" />
+          <FileText className="w-8 h-8 mx-auto text-purple-400 mb-2 opacity-60" />
           No reports generated yet. Trigger a report from Competitors or Reports page.
         </div>
       ) : (
@@ -159,7 +159,7 @@ export default function RecentReports() {
 
                 <div className="flex-1 min-w-0">
                   <h4 className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-                    {report.competitor_name} AI Report
+                    {report.competitor_name} report
                   </h4>
                   <div className="flex items-center space-x-2 mt-1">
                     <p className="text-xs text-gray-600 dark:text-gray-400">

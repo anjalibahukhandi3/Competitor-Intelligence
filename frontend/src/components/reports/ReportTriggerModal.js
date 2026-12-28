@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
-import { FileText, Building2, Sparkles } from 'lucide-react'
+import { FileText, Building2 } from 'lucide-react'
 import { competitorsApi, reportsApi } from '@/services/api'
 import toast from 'react-hot-toast'
 
@@ -55,7 +55,7 @@ export default function ReportTriggerModal({
       await reportsApi.triggerReport(selectedCompetitorId)
       const comp = competitors.find((c) => c.id === selectedCompetitorId)
       toast.success(
-        `AI Intelligence Report enqueued for ${comp?.company_name || 'competitor'}!`
+        `Report queued for ${comp?.company_name || 'competitor'}!`
       )
       onSuccess?.()
       onClose()
@@ -73,9 +73,9 @@ export default function ReportTriggerModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Generate AI Intelligence Report"
+      title="Generate report"
       subtitle="Run automated deep-dive analysis on a competitor"
-      icon={Sparkles}
+      icon={FileText}
       maxWidth="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -108,13 +108,13 @@ export default function ReportTriggerModal({
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-purple-50 dark:bg-purple-900/20 border border-purple-100 dark:border-purple-800/40 text-xs text-purple-800 dark:text-purple-300 space-y-1">
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/20 border border-slate-100 dark:border-slate-800/40 text-xs text-slate-800 dark:text-slate-300 space-y-1">
           <div className="font-semibold flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" />
-            AI Report Pipeline
+            <FileText className="w-3.5 h-3.5" />
+            Report contents
           </div>
           <p className="leading-relaxed opacity-90">
-            Triggers web snapshot analysis, SWOT matrix generation, positioning update detection, and strategic threat evaluation.
+            Includes competitor research, pricing, product features, recent changes and SWOT analysis.
           </p>
         </div>
 

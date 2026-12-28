@@ -18,15 +18,12 @@ The orchestrator is constructed with a ``ReportRepository`` that is
 - It never creates its own DB sessions.
 - It has no knowledge of Celery, FastAPI, or HTTP.
 - It is unit-testable with a mock repository (no DB needed).
-
-Extensibility
--------------
-Milestone 8: swap agent internals only — this file is unchanged.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import structlog
 
 from src.ai.agents.hiring import HiringAgent
@@ -171,7 +168,12 @@ class IntelligenceOrchestrator:
         report.pricing_analysis = report_output.pricing_analysis
         report.feature_analysis = report_output.feature_analysis
         report.market_position = report_output.market_position
-        report.raw_ai_response = report_output.raw_ai_response
+        # Store the actual agent results. Never ask the model to reconstruct its inputs.
+        report.raw_ai_response = json.dumps({
+            **report_input.model_dump(mode="json"),
+            "swot": report_output.swot.model_dump(),
+            "recommendations": report_output.recommendations,
+        }, ensure_ascii=False)
 
         await self.repository.update(report)
         self._log.info("Report fields persisted to database")

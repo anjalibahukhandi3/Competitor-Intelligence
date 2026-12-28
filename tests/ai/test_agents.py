@@ -123,7 +123,6 @@ def make_mock_report_output() -> ReportGenerationAgentOutput:
         pricing_analysis="Competitive pricing.",
         feature_analysis="Rich feature set.",
         market_position="Market leader.",
-        raw_ai_response="{}",
         swot=SWOTAnalysis(
             strengths=["Strong brand"],
             weaknesses=["High churn"],

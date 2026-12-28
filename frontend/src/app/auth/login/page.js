@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { useForm } from 'react-hook-form'
-import { ArrowRight, LockKeyhole, Mail, Sparkles } from 'lucide-react'
+import { ArrowRight, LockKeyhole, Mail, ChartNoAxesColumn } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { APP_NAME } from '@/utils/constants'
@@ -53,7 +53,7 @@ export default function LoginPage() {
     >
       <div className="mb-7 text-center sm:mb-8">
         <span className="login-icon mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-[1.2rem]">
-          <Sparkles className="h-6 w-6" strokeWidth={1.8} />
+          <ChartNoAxesColumn className="h-6 w-6" strokeWidth={1.8} />
         </span>
         <p className="mb-2 text-[11px] font-bold uppercase tracking-[.17em] text-violet-700">Your market, in focus</p>
         <h1 className="text-3xl font-semibold tracking-[-.055em] text-slate-950">Welcome back</h1>

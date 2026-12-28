@@ -1,6 +1,5 @@
 'use client'
 
-import { motion } from 'framer-motion'
 import LoadingSpinner from './LoadingSpinner'
 
 export default function Button({
@@ -31,9 +30,7 @@ export default function Button({
   const isDisabled = disabled || loading
 
   return (
-    <motion.button
-      whileHover={!isDisabled ? { scale: 1.05 } : {}}
-      whileTap={!isDisabled ? { scale: 0.95 } : {}}
+    <button
       disabled={isDisabled}
       className={`
         inline-flex items-center justify-center space-x-2 rounded-lg font-medium
@@ -52,6 +49,6 @@ export default function Button({
           {Icon && iconPosition === 'right' && <Icon className="w-4 h-4" />}
         </>
       )}
-    </motion.button>
+    </button>
   )
 }

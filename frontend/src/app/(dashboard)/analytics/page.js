@@ -60,10 +60,7 @@ export default function AnalyticsPage() {
 
   // Impact level breakdown
   const impactCounts = changes.reduce((acc, ch) => {
-    const score = Number(ch.impact_score)
-    const imp = Number.isFinite(score)
-      ? score >= 0.7 ? 'High' : score >= 0.4 ? 'Medium' : 'Low'
-      : 'Unknown'
+    const imp = ['High','Medium','Low'].includes(ch.impact_score) ? ch.impact_score : 'Unknown'
     acc[imp] = (acc[imp] || 0) + 1
     return acc
   }, {})

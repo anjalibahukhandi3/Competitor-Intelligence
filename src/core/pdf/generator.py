@@ -1,397 +1,240 @@
-"""PDF Report Generator — WeasyPrint & Jinja2 PDF compiler for competitive analysis.
-
-Clean Architecture boundary
-----------------------------
-This core module renders HTML templates using Jinja2 and converts them into
-professional consulting-style PDF documents via WeasyPrint.
-
-Design decisions
-----------------
-- raw_ai_response JSON dicts are converted to SimpleNamespace objects via
-  _to_namespace() so Jinja templates can access nested fields with dot-notation
-  (e.g. ``news.items``, ``pricing.tiers``) without triggering Python's built-in
-  ``dict.items()`` method.
-- WeasyPrint is imported lazily inside generate_pdf() to keep module-level
-  startup safe in environments where GTK/Pango C-libraries are absent.
-  This also allows tests to patch ``src.core.pdf.generator.HTML`` cleanly.
-- Fallback binary PDF written when WeasyPrint raises OSError so the pipeline
-  does not crash on bare Windows development machines.
-"""
-
-from __future__ import annotations
+"""One renderer for workers and local development, using persisted evidence."""
 
 import json
-import os
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
+from xml.sax.saxutils import escape
 
-import structlog
-from jinja2 import Environment, FileSystemLoader
+from reportlab.lib.colors import HexColor
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import Paragraph, SimpleDocTemplate
 
 from src.domains.reports.models import Report
 
-logger = structlog.get_logger(__name__)
 
-TEMPLATES_DIR = Path(__file__).parent / "templates"
-DEFAULT_OUTPUT_DIR = Path("storage") / "reports"
-
-# Module-level alias so tests can patch ``src.core.pdf.generator.HTML``
-# without needing to import weasyprint at module load time.
-HTML: Any = None
-
-
-def _try_load_weasyprint() -> Any:
-    """Attempt to import weasyprint.HTML, returning None on failure."""
-    try:
-        from weasyprint import HTML as _HTML  # noqa: PLC0415
-        return _HTML
-    except (ImportError, OSError):
-        return None
+def _fonts() -> tuple[str, str]:
+    for directory, normal, bold in [
+        ("/usr/share/fonts/truetype/dejavu", "DejaVuSans.ttf", "DejaVuSans-Bold.ttf"),
+        ("C:/Windows/Fonts", "arial.ttf", "arialbd.ttf"),
+    ]:
+        if all((Path(directory) / f).exists() for f in (normal, bold)):
+            for name, file in [("Body", normal), ("Heading", bold)]:
+                if name not in pdfmetrics.getRegisteredFontNames():
+                    pdfmetrics.registerFont(TTFont(name, str(Path(directory) / file)))
+            return "Body", "Heading"
+    return "Helvetica", "Helvetica-Bold"
 
 
-def _to_namespace(obj: Any) -> Any:
-    """Recursively convert dicts and lists from JSON into SimpleNamespace objects.
-
-    This allows Jinja2 templates to access dict fields via dot notation
-    (e.g. ``{{ news.overall_sentiment }}`` or ``{{ news.news_items }}``)
-    without accidentally resolving Python built-in dict methods like
-    ``dict.items()`` when the template uses ``{{ news.items }}``.
-
-    The JSON key ``items`` inside the news dict is renamed to ``news_items``
-    to prevent shadowing the Python built-in attribute.
-    """
-    if isinstance(obj, dict):
-        renamed: dict[str, Any] = {}
-        for k, v in obj.items():
-            # Rename the 'items' key inside news/hiring sub-dicts to avoid
-            # clashing with dict.items() at the SimpleNamespace attribute level.
-            new_key = "news_items" if k == "items" else k
-            renamed[new_key] = _to_namespace(v)
-        return SimpleNamespace(**renamed)
-    elif isinstance(obj, list):
-        return [_to_namespace(item) for item in obj]
-    return obj
+def _text(value: Any) -> str:
+    if isinstance(value, list):
+        return "  •  ".join(map(str, value))
+    return "" if value is None else str(value).strip()
 
 
 class PDFReportGenerator:
-    """Generates professional PDF reports from Report ORM models."""
-
-    def __init__(self, templates_dir: Path | str | None = None) -> None:
-        self.templates_dir = Path(templates_dir) if templates_dir else TEMPLATES_DIR
-        self.env = Environment(
-            loader=FileSystemLoader(str(self.templates_dir)),
-            autoescape=True,
-        )
-        self._css_path = self.templates_dir / "styles.css"
-
-    def _load_css(self) -> str:
-        if self._css_path.exists():
-            return self._css_path.read_text(encoding="utf-8")
-        return ""
-
-    def _extract_context(self, report: Report, changes: list[Any] | None = None) -> dict[str, Any]:
-        """Extracts and formats template context variables from a Report model."""
-        competitor_name = "Target Competitor"
-        competitor_url = "N/A"
-        if hasattr(report, "competitor") and report.competitor:
-            competitor_name = getattr(report.competitor, "company_name", competitor_name)
-            competitor_url = str(getattr(report.competitor, "website", competitor_url))
-
-        created_date = report.created_at
-        if isinstance(created_date, datetime):
-            generated_at = created_date.strftime("%B %d, %Y")
-        else:
-            generated_at = datetime.now(UTC).strftime("%B %d, %Y")
-
-        # Parse raw_ai_response if present for structured signals
-        raw_data: dict[str, Any] = {}
-        if report.raw_ai_response:
-            try:
-                parsed = json.loads(report.raw_ai_response)
-                if isinstance(parsed, dict):
-                    raw_data = parsed
-            except Exception as exc:
-                logger.debug("Failed to parse raw_ai_response JSON", error=str(exc))
-
-        # SWOT parsing
-        swot_data = raw_data.get("swot") or {}
-        if not isinstance(swot_data, dict):
-            swot_data = {}
-
-        def _split_lines(val: str | None) -> list[str]:
-            if not val:
-                return []
-            lines = [line.strip("- *").strip() for line in val.splitlines() if line.strip()]
-            return lines if lines else [val]
-
-        strengths_list = swot_data.get("strengths") or _split_lines(report.strengths)
-        weaknesses_list = swot_data.get("weaknesses") or _split_lines(report.weaknesses)
-        opportunities_list = swot_data.get("opportunities") or _split_lines(report.opportunities)
-        threats_list = swot_data.get("threats") or _split_lines(report.threats)
-
-        swot = SimpleNamespace(
-            strengths=strengths_list,
-            weaknesses=weaknesses_list,
-            opportunities=opportunities_list,
-            threats=threats_list,
-        )
-
-        # Convert raw agent output dicts into SimpleNamespace trees for clean
-        # Jinja2 dot-notation access (avoids dict.items() method collision).
-        research = _to_namespace(raw_data.get("research")) if raw_data.get("research") else None
-        news = _to_namespace(raw_data.get("news")) if raw_data.get("news") else None
-        pricing = _to_namespace(raw_data.get("pricing")) if raw_data.get("pricing") else None
-        hiring = _to_namespace(raw_data.get("hiring")) if raw_data.get("hiring") else None
-
-        # Detected changes come from the existing snapshot/change-detection
-        # pipeline (ChangeEvent rows), passed in by the caller — this method
-        # only formats them for the template, it does not detect anything.
-        changes_list = [
-            SimpleNamespace(
-                category=getattr(change, "category", "General"),
-                summary=getattr(change, "summary", ""),
-                impact_score=getattr(change, "impact_score", None) or "Medium",
-                added_content=getattr(change, "added_content", None),
-                removed_content=getattr(change, "removed_content", None),
-                created_at=(
-                    change.created_at.strftime("%B %d, %Y")
-                    if isinstance(getattr(change, "created_at", None), datetime)
-                    else ""
-                ),
-            )
-            for change in (changes or [])
-        ]
-
-        return {
-            "report_id": report.id,
-            "competitor_name": competitor_name,
-            "competitor_url": competitor_url,
-            "generated_at": generated_at,
-            "summary": report.summary or "",
-            "market_position": report.market_position or "",
-            "pricing_analysis": report.pricing_analysis or "",
-            "feature_analysis": report.feature_analysis or "",
-            "strengths": report.strengths or "",
-            "weaknesses": report.weaknesses or "",
-            "opportunities": report.opportunities or "",
-            "threats": report.threats or "",
-            "swot": swot,
-            "research": research,
-            "news": news,
-            "pricing": pricing,
-            "hiring": hiring,
-            "changes": changes_list,
-            "key_takeaways": [
-                SimpleNamespace(
-                    title="Market Positioning",
-                    description=(
-                        report.market_position[:120] + "..."
-                        if report.market_position
-                        else "Strong product alignment."
-                    ),
-                ),
-                SimpleNamespace(
-                    title="Pricing Structure",
-                    description=(
-                        report.pricing_analysis[:120] + "..."
-                        if report.pricing_analysis
-                        else "Competitive subscription model."
-                    ),
-                ),
-            ],
-            "feature_points": [
-                SimpleNamespace(
-                    name="Core Product Features",
-                    offering=report.feature_analysis or "Standard capability",
-                    impact="High Market Relevance",
-                )
-            ],
-            "recommendations": [
-                SimpleNamespace(
-                    title="Differentiate Value Proposition",
-                    description=f"Highlight core performance advantages over {competitor_name}.",
-                ),
-                SimpleNamespace(
-                    title="Optimize Pricing Tiers",
-                    description="Structure flexible pricing plans targeting underserved segments.",
-                ),
-                SimpleNamespace(
-                    title="Monitor Feature Roadmap",
-                    description=f"Accelerate key feature developments where {competitor_name} is expanding.",
-                ),
-            ],
-        }
-
-    def generate_html(self, report: Report, changes: list[Any] | None = None) -> str:
-        """Renders HTML string for the report using Jinja2 templates."""
-        template = self.env.get_template("base.html")
-        css_content = self._load_css()
-        context = self._extract_context(report, changes=changes)
-        context["css_content"] = css_content
-        return template.render(**context)
-
     def generate_pdf(
         self,
         report: Report,
         output_dir: Path | str | None = None,
         changes: list[Any] | None = None,
     ) -> str:
-        """Converts Report into a PDF file and returns the saved file path.
-
-        Parameters
-        ----------
-        report:
-            The Report ORM object containing AI analysis results.
-        output_dir:
-            Directory where PDF report files are stored. Defaults to ``storage/reports``.
-        changes:
-            Optional list of ``ChangeEvent`` rows (or any object exposing the
-            same attributes) detected by the existing change-detection
-            pipeline, rendered as a "Detected Changes" section.
-
-        Returns
-        -------
-        str
-            File path string to the generated PDF document (forward-slash delimited).
-        """
-        out_dir = Path(output_dir) if output_dir else DEFAULT_OUTPUT_DIR
-        out_dir.mkdir(parents=True, exist_ok=True)
-
-        filename = f"report_{report.id}.pdf"
-        file_path = out_dir / filename
-
-        html_content = self.generate_html(report, changes=changes)
-
-        # Lazy import — allows test patching of ``src.core.pdf.generator.HTML``
-        # and avoids crashing the module on environments without GTK C-libraries.
-        weasyprint_html = _try_load_weasyprint()
-
+        if not _text(report.summary):
+            raise ValueError("Cannot publish a report without a summary")
         try:
-            if weasyprint_html is None:
-                raise OSError("WeasyPrint HTML class unavailable (missing GTK libraries)")
-            weasyprint_html(string=html_content).write_pdf(target=str(file_path))
-            logger.info("PDF report successfully generated via WeasyPrint", pdf_path=str(file_path))
-        except (OSError, Exception) as exc:
-            # Fallback for environments missing GTK/Pango (e.g. bare Windows dev machines)
-            logger.warning(
-                "WeasyPrint native rendering unavailable — writing fallback PDF document",
-                error=str(exc),
-            )
-            self._write_fallback_pdf(file_path=file_path, html_content=html_content)
-
-        return str(file_path).replace("\\", "/")
-
-    def _write_fallback_pdf(self, file_path: Path, html_content: str) -> None:
-        """Generates a professional PDF using reportlab with charts and figures."""
-        try:
-            from reportlab.lib.pagesizes import letter
-            from reportlab.lib.units import inch
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-            from reportlab.lib.enums import TA_CENTER, TA_LEFT
-            from reportlab.platypus import (
-                SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-                PageBreak,
-            )
-            from reportlab.lib import colors
-            from reportlab.lib.colors import HexColor
-        except ImportError:
-            pdf_bytes = (
-                b"%PDF-1.4\n"
-                b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-                b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-                b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << >> >>\nendobj\n"
-                b"4 0 obj\n<< /Length 50 >>\nstream\n"
-                b"BT /F1 12 Tf 50 700 TD (Competitor Intelligence PDF Report) Tj ET\n"
-                b"endstream\nendobj\n"
-                b"xref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n"
-                b"0000000115 00000 n \n0000000222 00000 n \n"
-                b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n323\n%%EOF\n"
-            )
-            file_path.write_bytes(pdf_bytes)
-            return
-
-        from html.parser import HTMLParser
-
-        class _TextExtractor(HTMLParser):
-            def __init__(self):
-                super().__init__()
-                self.texts = []
-                self._skip_tags = {'script', 'style', 'head', 'meta', 'link'}
-                self._skip = False
-
-            def handle_starttag(self, tag, attrs):
-                if tag.lower() in self._skip_tags:
-                    self._skip = True
-
-            def handle_endtag(self, tag):
-                if tag.lower() in self._skip_tags:
-                    self._skip = False
-
-            def handle_data(self, data):
-                if not self._skip:
-                    t = data.strip()
-                    if t:
-                        self.texts.append(t)
-
-        parser = _TextExtractor()
-        parser.feed(html_content)
-        all_text = parser.texts
-
-        doc = SimpleDocTemplate(
-            str(file_path),
-            pagesize=letter,
-            rightMargin=50,
-            leftMargin=50,
-            topMargin=50,
-            bottomMargin=50,
-        )
-
-        styles = getSampleStyleSheet()
-        title_style = ParagraphStyle(
-            'CustomTitle',
-            parent=styles['Heading1'],
-            fontSize=22,
-            spaceAfter=20,
-            alignment=TA_CENTER,
-        )
-        heading_style = ParagraphStyle(
-            'CustomHeading',
-            parent=styles['Heading2'],
-            fontSize=14,
-            spaceBefore=16,
-            spaceAfter=8,
-        )
-        body_style = ParagraphStyle(
-            'CustomBody',
-            parent=styles['BodyText'],
-            fontSize=10,
-            spaceAfter=8,
-            leading=14,
-        )
-        bullet_style = ParagraphStyle(
-            'CustomBullet',
-            parent=styles['BodyText'],
-            fontSize=10,
-            leftIndent=20,
-            spaceAfter=4,
-            leading=14,
-        )
-
+            data = json.loads(report.raw_ai_response or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        company = report.competitor
+        name = company.company_name if company else report.competitor_id
+        date = (report.created_at or datetime.now(UTC)).strftime("%d %B %Y")
+        regular, bold = _fonts()
+        ink, blue, slate = "#142D46", "#135E70", "#41566A"
         story = []
-        story.append(Paragraph("Competitor Intelligence Report", title_style))
-        story.append(Spacer(1, 10))
 
-        for i, text in enumerate(all_text):
-            if i == 0:
+        def add(value: Any, kind: str = "body") -> None:
+            text = _text(value)
+            if not text:
+                return
+            size, font, color, space = {
+                "title": (27, bold, ink, 4),
+                "section": (15, bold, ink, 11),
+                "label": (10, bold, blue, 6),
+                "meta": (9, regular, slate, 0),
+                "body": (10.5, regular, ink, 0),
+            }[kind]
+            style = ParagraphStyle(
+                kind,
+                fontName=font,
+                fontSize=size,
+                leading=size * 1.4,
+                textColor=HexColor(color),
+                spaceBefore=space,
+                spaceAfter=3.5,
+                keepWithNext=kind in ("section", "label"),
+            )
+            story.append(Paragraph(escape(text).replace("\n", "<br/>"), style))
+
+        def field(label: str, value: Any) -> None:
+            if _text(value):
+                add(label, "label")
+                add(value)
+
+        add(name, "title")
+        add(
+            date + "    /    " + (str(company.website) if company else report.id),
+            "meta",
+        )
+        add("Executive Summary", "section")
+        add(report.summary)
+        sources: dict[str, list[str]] = {}
+        for key, title, narrative in [
+            ("research", "Competitor Overview", report.market_position),
+            ("pricing", "Pricing Strategy", report.pricing_analysis),
+            ("features", "Feature Comparison", report.feature_analysis),
+            ("news", "News and coverage", None),
+            ("hiring", "Hiring activity", None),
+        ]:
+            add(title, "section")
+            add(narrative)
+            info = data.get(key)
+            if not isinstance(info, dict) or not info:
+                if not narrative:
+                    add("No evidence available for this section.", "meta")
                 continue
-            if len(text) > 200:
-                story.append(Paragraph(text, body_style))
-            elif text.isupper() and len(text) < 60:
-                story.append(Paragraph(text, heading_style))
-            else:
-                story.append(Paragraph(text, bullet_style))
+            for url in info.get("source_urls") or []:
+                if isinstance(url, str) and url.startswith(("http://", "https://")):
+                    sources.setdefault(url, []).append(title)
+            for k, label in [
+                ("tagline", "Positioning"),
+                ("target_customers", "Target customers"),
+                ("primary_use_cases", "Use cases"),
+                ("key_differentiators", "Differentiators"),
+                ("tech_stack_signals", "Technology signals"),
+                ("pricing_model", "Pricing model"),
+                ("overall_sentiment", "Overall sentiment"),
+                ("key_themes", "Themes"),
+                ("growth_signal", "Hiring trend"),
+                ("total_open_roles", "Open roles"),
+                ("top_departments", "Departments"),
+            ]:
+                field(label, info.get(k))
+            if key == "pricing":
+                if (
+                    info.get("source_urls")
+                    and company
+                    and str(company.website) in info["source_urls"]
+                ):
+                    add(
+                        "The pricing page was unavailable. Pricing evidence comes from the homepage.",
+                        "meta",
+                    )
+                for flag, label in [
+                    ("has_free_tier", "Free plan"),
+                    ("has_enterprise_tier", "Enterprise plan"),
+                ]:
+                    if flag in info:
+                        add(
+                            label + (" offered" if info[flag] else " not identified"),
+                            "meta",
+                        )
+            for group, columns in [
+                ("tiers", ["tier_name", "price", "billing_cycle", "key_features"]),
+                (
+                    "items",
+                    ["headline", "source", "published_at", "sentiment", "summary"],
+                ),
+                (
+                    "postings",
+                    ["title", "department", "location", "posted_at", "inferred_skills"],
+                ),
+            ]:
+                if group in info and not info[group]:
+                    add(
+                        {
+                            "tiers": "No published plans identified.",
+                            "items": "No relevant articles identified.",
+                            "postings": "No individual postings identified.",
+                        }[group],
+                        "meta",
+                    )
+                for row in info.get(group) or []:
+                    if isinstance(row, dict):
+                        add(row.get(columns[0]), "label")
+                        add(
+                            "   /   ".join(
+                                _text(row[c]) for c in columns[1:-1] if row.get(c)
+                            ),
+                            "meta",
+                        )
+                        if row.get(columns[-1]):
+                            story[-1].keepWithNext = True
+                            add(row.get(columns[-1]))
+            if "confidence" in info:
+                add(f"Extraction confidence   {_text(info['confidence'])} / 1", "meta")
 
-        doc.build(story)
-        logger.info("PDF report generated via reportlab fallback", pdf_path=str(file_path))
+        add("Detected Changes", "section")
+        if not changes:
+            add("No changes were supplied for this report.", "meta")
+        for event in changes or []:
+            when = event.created_at.strftime("%d %b %Y") if event.created_at else ""
+            add(
+                f"{event.category}   /   {event.impact_score or 'Unknown'} impact   /   {when}",
+                "label",
+            )
+            add(event.summary)
+            field("Added", event.added_content)
+            field("Removed", event.removed_content)
+        add("SWOT Analysis", "section")
+        swot = data.get("swot") or {}
+        for key in ("strengths", "weaknesses", "opportunities", "threats"):
+            structured = swot.get(key) if isinstance(swot, dict) else None
+            narrative = getattr(report, key, None)
+            field(key.title(), narrative or structured or "No evidence available.")
+            if narrative and isinstance(structured, list):
+                for point in structured:
+                    if _text(point).casefold() not in narrative.casefold():
+                        add("•  " + _text(point))
+        if data.get("recommendations"):
+            add("Strategic Recommendations", "section")
+            for i, item in enumerate(data["recommendations"], 1):
+                add(f"{i}.  {item}")
+        if sources:
+            add("Sources reviewed", "section")
+            for url, sections in sources.items():
+                field(" / ".join(dict.fromkeys(sections)), url)
+
+        def page(canvas: Any, doc: Any) -> None:
+            canvas.saveState()
+            canvas.setFillColor(HexColor(blue))
+            canvas.setFont(bold, 9)
+            canvas.drawString(52, A4[1] - 42, "COMPETITOR INTELLIGENCE")
+            canvas.setStrokeColor(HexColor("#B9CDD4"))
+            canvas.line(52, A4[1] - 53, A4[0] - 52, A4[1] - 53)
+            canvas.setFont(regular, 8)
+            canvas.drawString(52, 32, report.id)
+            canvas.drawRightString(A4[0] - 52, 32, f"{date}     /     {doc.page}")
+            canvas.restoreState()
+
+        buffer = BytesIO()
+        document = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            title=f"{name} | Competitor Intelligence",
+            leftMargin=46,
+            rightMargin=46,
+            topMargin=64,
+            bottomMargin=52,
+        )
+        document.build(story, onFirstPage=page, onLaterPages=page)
+        directory = Path(output_dir or "storage/reports")
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"report_{report.id}.pdf"
+        path.write_bytes(buffer.getvalue())
+        return path.as_posix()

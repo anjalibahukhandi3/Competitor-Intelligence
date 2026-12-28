@@ -155,10 +155,10 @@ export default function MonitoringPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-3">
-            Monitoring Engine
+            Monitoring
           </h1>
           <p className="text-gray-600 dark:text-gray-400 mt-1 text-sm">
-            Real-time change detection, intelligence timelines & snapshot inspection
+            Review website updates and inspect saved snapshots.
           </p>
         </div>
 
@@ -199,7 +199,7 @@ export default function MonitoringPage() {
           }`}
         >
           <Activity className="w-4 h-4" />
-          Detected Changes Feed
+          Recent changes
         </button>
 
         <button
@@ -216,7 +216,7 @@ export default function MonitoringPage() {
 
       </div>
 
-      {/* Tab 1: Detected Changes Feed */}
+      {/* Tab 1: Recent changes */}
       {activeTab === 'changes' && (
         <div className="space-y-4">
           {/* Filters Bar */}
@@ -231,6 +231,7 @@ export default function MonitoringPage() {
               >
                 <option value="">All Categories</option>
                 <option value="Pricing">Pricing</option>
+                <option value="Product">Product</option>
                 <option value="Features">Features</option>
                 <option value="Homepage">Homepage</option>
                 <option value="Hiring">Hiring</option>
@@ -294,27 +295,24 @@ export default function MonitoringPage() {
                         <span className="text-xs font-semibold px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300">
                           {change.category || 'General'}
                         </span>
-                        {renderImpactBadge(change.impact_level)}
+                        {renderImpactBadge(change.impact_score)}
                       </div>
 
                       <h4 className="text-sm font-bold text-gray-900 dark:text-gray-100 mt-1">
                         {change.summary || change.event_type || 'Website update detected'}
                       </h4>
 
-                      {change.metadata && (
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 truncate">
-                          {typeof change.metadata === 'object'
-                            ? JSON.stringify(change.metadata)
-                            : String(change.metadata)}
-                        </p>
-                      )}
+                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        {competitors.find(c => c.id === change.competitor_id)?.company_name}
+                      </p>
                     </div>
                   </div>
 
                   <div className="text-xs text-gray-400 flex items-center flex-shrink-0">
                     <Clock className="w-3 h-3 mr-1" />
-                    {change.detected_at
-                      ? new Date(change.detected_at).toLocaleTimeString([], {
+                    {change.created_at
+                      ? new Date(change.created_at).toLocaleString([], {
+                          month: "short", day: "numeric",
                           hour: '2-digit',
                           minute: '2-digit',
                         })
@@ -363,12 +361,12 @@ export default function MonitoringPage() {
           ) : (
             <div className="relative pl-6 border-l-2 border-primary-200 dark:border-primary-900/50 space-y-6 my-4">
               {timelineItems.map((item, idx) => {
-                const isSnapshot = item.event_type === 'snapshot' || item.snapshot_id
-                const isReport = item.event_type === 'report' || item.report_id
+                const isSnapshot = item.event_type === 'snapshot'
+                const isReport = item.event_type === 'report'
 
                 return (
                   <motion.div
-                    key={item.id || idx}
+                    key={item.event_id || idx}
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: idx * 0.05 }}
@@ -394,8 +392,8 @@ export default function MonitoringPage() {
                           )}
 
                           <span className="text-xs text-gray-400">
-                            {item.timestamp
-                              ? new Date(item.timestamp).toLocaleString()
+                            {item.created_at
+                              ? new Date(item.created_at).toLocaleString()
                               : 'Recently'}
                           </span>
                         </div>
@@ -410,12 +408,12 @@ export default function MonitoringPage() {
                         )}
                       </div>
 
-                      {item.snapshot_id && (
+                      {isSnapshot && item.event_id && (
                         <Button
                           variant="outline"
                           size="sm"
                           icon={Globe}
-                          onClick={() => setSelectedSnapshotId(item.snapshot_id)}
+                          onClick={() => setSelectedSnapshotId(item.event_id)}
                         >
                           Inspect Snapshot
                         </Button>

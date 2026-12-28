@@ -3,9 +3,10 @@
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
+from pypdf import PdfReader
 
 from src.core.pdf.generator import PDFReportGenerator
 from src.domains.reports.models import Report
@@ -15,6 +16,7 @@ from src.domains.reports.models import Report
 def sample_report() -> Report:
     """Fixture providing a mock Report model populated with AI analysis data."""
     raw_ai = {
+        "recommendations": ["Compare support coverage before renewal."],
         "swot": {
             "strengths": ["Strong brand recognition", "Patented AI core"],
             "weaknesses": ["High tier price"],
@@ -27,6 +29,7 @@ def sample_report() -> Report:
             "key_differentiators": ["Real-time diff tracking"],
         },
         "pricing": {
+            "source_urls": ["https://acme.example.com/pricing"],
             "pricing_model": "subscription",
             "has_free_tier": True,
             "has_enterprise_tier": True,
@@ -88,104 +91,54 @@ def sample_report() -> Report:
     return report
 
 
-def test_pdf_generator_html_rendering(sample_report: Report) -> None:
-    """Tests that HTML generation includes all 10 required report section elements."""
-    generator = PDFReportGenerator()
-    html = generator.generate_html(sample_report)
-
-    assert "Acme Corporation" in html
-    assert "Acme Corp is accelerating product development" in html
-    assert "Executive Summary" in html
-    assert "Competitor Overview" in html
-    assert "Pricing Strategy" in html
-    assert "Feature Comparison" in html
-    # HTML-escaped variant due to Jinja autoescape
-    assert "News" in html
-    assert "Hiring" in html
-    assert "SWOT Analysis" in html
-    assert "Strategic Recommendations" in html
-    # SWOT bullet points from raw_ai_response
-    assert "Strong brand recognition" in html
-    # Pricing from raw_ai_response
-    assert "Pro" in html or "$49/mo" in html
-
-
-def test_pdf_generator_renders_detected_changes_section(sample_report: Report) -> None:
-    """Tests that ChangeEvent-like objects passed as `changes` render into a
-    'Detected Changes' section with category, summary, and impact badge.
-    """
-    from datetime import datetime, timezone
-
-    fake_change = MagicMock()
-    fake_change.category = "Pricing"
-    fake_change.summary = "Pro tier price increased from $29 to $39/mo."
-    fake_change.impact_score = "High"
-    fake_change.added_content = "New $39/mo Pro tier"
-    fake_change.removed_content = "Old $29/mo Pro tier"
-    fake_change.created_at = datetime(2026, 9, 1, tzinfo=timezone.utc)
-
-    generator = PDFReportGenerator()
-    html = generator.generate_html(sample_report, changes=[fake_change])
-
-    assert "Detected Changes" in html
-    assert "Pricing" in html
-    assert "Pro tier price increased" in html
-    assert "High Impact" in html
+def test_pdf_content(sample_report: Report, tmp_path: Path) -> None:
+    change = SimpleNamespace(
+        category="Pricing",
+        impact_score="High",
+        created_at=None,
+        summary="Pro tier price increased",
+        added_content="$49",
+        removed_content="$39",
+    )
+    path = PDFReportGenerator().generate_pdf(sample_report, tmp_path, [change])
+    text = " ".join(page.extract_text() for page in PdfReader(path).pages)
+    for expected in [
+        "Acme Corporation",
+        "accelerating product development",
+        "Enterprise",
+        "Real-time diff tracking",
+        "$49/mo",
+        "Daily alerts",
+        "Acme launches v2",
+        "Backend Dev",
+        "FastAPI",
+        "Pro tier price increased",
+        "$39",
+        "Strong brand recognition",
+        "Compare support coverage",
+        "https://acme.example.com/pricing",
+    ]:
+        assert expected in text
 
 
-def test_pdf_generator_detected_changes_section_empty_state(sample_report: Report) -> None:
-    """With no changes passed, the section must render a clear empty-state
-    message rather than an empty or broken section.
-    """
-    generator = PDFReportGenerator()
-    html = generator.generate_html(sample_report, changes=None)
-
-    assert "Detected Changes" in html
-    assert "No changes have been detected" in html
-
-
-def test_pdf_generator_pdf_creation(sample_report: Report, tmp_path: Path) -> None:
-    """Tests that generate_pdf writes a PDF file to the specified output directory."""
-    generator = PDFReportGenerator()
-    pdf_path_str = generator.generate_pdf(sample_report, output_dir=tmp_path)
-
-    pdf_path = Path(pdf_path_str)
-    assert pdf_path.exists()
-    assert pdf_path.stat().st_size > 0
-    assert pdf_path.suffix == ".pdf"
+def test_long_report_preserves_final_item(
+    sample_report: Report, tmp_path: Path
+) -> None:
+    raw = json.loads(sample_report.raw_ai_response)
+    raw["news"]["items"] = [
+        {"headline": f"Product & pricing <update> {i}", "summary": "Details " * 40}
+        for i in range(40)
+    ]
+    sample_report.raw_ai_response = json.dumps(raw)
+    pdf = PdfReader(PDFReportGenerator().generate_pdf(sample_report, tmp_path))
+    assert len(pdf.pages) > 2
+    assert "Product & pricing <update> 39" in " ".join(
+        p.extract_text() for p in pdf.pages
+    )
 
 
-def test_pdf_generator_fallback(sample_report: Report, tmp_path: Path) -> None:
-    """Tests fallback PDF writing when WeasyPrint is unavailable (missing GTK C-deps).
-
-    Patches ``_try_load_weasyprint`` at the module level so the test does not
-    need to import ``weasyprint`` (which crashes on Windows without GTK).
-    """
-    generator = PDFReportGenerator()
-    # Patch the helper that loads WeasyPrint to return None (GTK not available)
-    with patch("src.core.pdf.generator._try_load_weasyprint", return_value=None):
-        pdf_path_str = generator.generate_pdf(sample_report, output_dir=tmp_path)
-
-    pdf_path = Path(pdf_path_str)
-    assert pdf_path.exists()
-    assert pdf_path.stat().st_size > 0
-    content = pdf_path.read_bytes()
-    assert b"%PDF-1.4" in content
-
-
-def test_to_namespace_renames_items_key() -> None:
-    """Tests that _to_namespace renames the 'items' key to 'news_items' to prevent dict.items() collision."""
-    from src.core.pdf.generator import _to_namespace
-
-    raw = {
-        "overall_sentiment": "positive",
-        "key_themes": ["AI"],
-        "items": [{"headline": "Test", "source": "Test Source", "sentiment": "positive", "summary": "Test"}],
-    }
-    result = _to_namespace(raw)
-    assert isinstance(result, SimpleNamespace)
-    assert hasattr(result, "news_items")
-    assert not hasattr(result, "items")
-    assert result.overall_sentiment == "positive"
-    assert isinstance(result.news_items, list)
-    assert result.news_items[0].headline == "Test"
+def test_missing_summary_cannot_publish(sample_report: Report, tmp_path: Path) -> None:
+    sample_report.summary = ""
+    with pytest.raises(ValueError, match="summary"):
+        PDFReportGenerator().generate_pdf(sample_report, tmp_path)
+    assert not list(tmp_path.glob("*.pdf"))

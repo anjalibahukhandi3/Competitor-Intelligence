@@ -11,9 +11,7 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y \
         build-essential \
         libpq-dev \
-        libpango-1.0-0 \
-        libharfbuzz0b \
-        libpangoft2-1.0-0 \
+        fonts-dejavu-core \
         libjpeg-dev \
         libopenjp2-7-dev \
         libffi-dev \

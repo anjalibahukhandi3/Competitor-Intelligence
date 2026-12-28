@@ -11,10 +11,9 @@ import {
   BarChart3, 
   Settings, 
   X,
-  Zap
+  ChartNoAxesColumn
 } from 'lucide-react'
 import { APP_NAME } from '@/utils/constants'
-import toast from 'react-hot-toast'
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -68,14 +67,14 @@ export default function Sidebar({ isOpen, onClose }) {
 
 function SidebarContent({ pathname, onClose }) {
   return (
-    <div className="flex flex-col h-full">
+    <div className="workspace-nav flex flex-col h-full">
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
         <div className="flex items-center space-x-3">
-          <div className="w-8 h-8 bg-gradient-to-r from-primary-600 to-secondary-600 rounded-lg flex items-center justify-center">
-            <Zap className="w-5 h-5 text-white" />
+          <div className="w-8 h-8 shrink-0 bg-teal-700 rounded-lg flex items-center justify-center">
+            <ChartNoAxesColumn className="w-5 h-5 text-white" />
           </div>
-          <span className="text-xl font-bold text-gray-900 dark:text-gray-100">
+          <span className="text-base leading-tight font-semibold text-gray-900 dark:text-gray-100">
             {APP_NAME}
           </span>
         </div>
@@ -109,23 +108,6 @@ function SidebarContent({ pathname, onClose }) {
         })}
       </nav>
 
-      {/* Footer */}
-      <div className="px-4 py-4 border-t border-gray-200 dark:border-gray-700">
-        <div className="glass rounded-lg p-4">
-          <h4 className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-2">
-            Need Help?
-          </h4>
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">
-            Get support and learn more about our features.
-          </p>
-          <button
-            onClick={() => toast('Support contact form coming soon!', { icon: '💬' })}
-            className="w-full btn-primary text-xs py-2"
-          >
-            Contact Support
-          </button>
-        </div>
-      </div>
     </div>
   )
 }

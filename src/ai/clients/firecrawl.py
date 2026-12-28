@@ -16,7 +16,7 @@ logger = structlog.get_logger(__name__)
 class FirecrawlClient:
     """Async HTTP client for Firecrawl REST API (api.firecrawl.dev)."""
 
-    BASE_URL = "https://api.firecrawl.dev/v1"
+    BASE_URL = "https://api.firecrawl.dev/v2"
 
     def __init__(self, api_key: str | None = None, timeout: float = 30.0) -> None:
         self.api_key = api_key or settings.external.firecrawl_api_key
@@ -54,6 +54,8 @@ class FirecrawlClient:
         payload = {
             "url": url,
             "formats": ["markdown"],
+            "maxAge": 0,
+            "onlyMainContent": False,
         }
 
         start_time = time.perf_counter()
@@ -68,9 +70,18 @@ class FirecrawlClient:
                     duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
                     if response.status_code == 200:
-                        data = response.json().get("data", {})
-                        markdown = data.get("markdown", "")
-                        metadata = data.get("metadata", {})
+                        try:
+                            body = response.json()
+                            data = body.get("data") or {}
+                            metadata = data.get("metadata") or {}
+                            markdown = data.get("markdown")
+                            status = int(metadata.get("statusCode") or 200)
+                            if (body.get("success") is False or status >= 400
+                                    or metadata.get("error") or not isinstance(markdown, str)
+                                    or not markdown.strip()):
+                                raise FirecrawlException(f"No usable page content (origin status {status})")
+                        except (AttributeError, ValueError, TypeError) as exc:
+                            raise FirecrawlException("Malformed scrape response") from exc
                         title = metadata.get("title", "")
                         description = metadata.get("description", "")
 
@@ -97,7 +108,7 @@ class FirecrawlClient:
                         continue
 
                     raise FirecrawlException(
-                        f"Firecrawl API scrape failed with status {response.status_code}: {response.text}"
+                        f"Firecrawl API scrape failed with status {response.status_code}"
                     )
 
                 except (httpx.RequestError, httpx.TimeoutException) as exc:

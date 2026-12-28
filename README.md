@@ -2,7 +2,7 @@
 
 Track changes to competitors’ homepages and pricing pages, review what changed, and turn the findings into downloadable reports.
 
-**[Open the live demo](https://anjalibahukhandi3.github.io/Competitor-Intelligence/)** · [Screenshots](#screenshots) · [Run locally](#local-development)
+**[Open the live demo](https://anjalibahukhandi3.github.io/Competitor-Intelligence/)** · [Sample PDF](docs/sample-report.pdf) · [Screenshots](#screenshots) · [Run locally](#local-development)
 
 The demo uses six fictional companies. Open **Monitoring** and filter by **Pricing** to see which companies changed their plans. Scans and reports are simulated in your browser. Reload to reset your changes. Real scans and PDF downloads require the backend.
 
@@ -10,7 +10,7 @@ The demo uses six fictional companies. Open **Monitoring** and filter by **Prici
 
 ### Dashboard
 
-[![Dashboard showing tracked companies, active monitoring, reports and recent changes](docs/screenshots/dashboard.png)](https://anjalibahukhandi3.github.io/Competitor-Intelligence/dashboard/)
+[![Dashboard showing tracked companies, active monitoring, pricing changes and high-impact updates](docs/screenshots/dashboard.png)](https://anjalibahukhandi3.github.io/Competitor-Intelligence/dashboard/)
 
 ### Monitoring
 
@@ -35,6 +35,14 @@ The demo uses six fictional companies. Open **Monitoring** and filter by **Prici
 The Next.js dashboard calls a FastAPI backend. PostgreSQL stores competitor records and monitoring history. Celery and Redis handle background work. Firecrawl retrieves page content and Tavily provides research results.
 
 The prototype uses one daily schedule for all competitors. Custom URL lists and individual scan schedules are still pending. See [production readiness](PRODUCTION_READINESS.md) for authentication limits and deployment risks.
+
+## Report coverage
+
+The worker saves structured research, pricing tiers, news, hiring, SWOT and recommendations before rendering the PDF. The PDF also includes recorded changes and the source URLs supplied by the research tools. The [example report](docs/sample-report.pdf) uses fictional data.
+
+Firecrawl requests fresh Markdown for the homepage and pricing page. If pricing fails, the pricing agent checks the homepage and records that fallback. A failed scrape of both pages cannot create a new snapshot. A partial monitoring scan keeps the last known content for the unavailable page. The research and pricing prompts each use up to 120,000 characters per page.
+
+When upgrading an existing installation, replace the retired Gemini model in your environment with a supported structured-output model. The examples use `GEMINI_MODEL=gemini-3.6-flash`. Restart the worker after updating settings. Generate a new report to refresh older PDFs. Missing historical evidence cannot be recovered from an old PDF.
 
 ## Local development
 
@@ -101,7 +109,10 @@ The production template keeps PostgreSQL and Redis private and binds the fronten
 
 ## Checks
 
+Use a dedicated test database and Redis instance. Keep production credentials out of the test environment.
+
 ```powershell
+uv run alembic upgrade head
 uv run pytest tests/ -q
 Set-Location frontend
 npm.cmd ci
@@ -109,6 +120,6 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-CI runs these backend and frontend checks on pushes and pull requests. Release tags build backend, worker, and frontend container images.
+The report integration tests create records and queue jobs. Point `DATABASE_URL` and `REDIS_URL` at isolated test services and run migrations before pytest. GitHub Actions starts PostgreSQL and Redis for these checks on main and develop pushes and pull requests. Release tags build backend, worker, and frontend container images.
 
 The repository currently has outstanding Black/isort formatting and mypy errors in legacy Python modules. Those checks are not CI gates until the existing codebase is brought into compliance; see [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for the current release assessment.
