@@ -1,21 +1,46 @@
 # Competitor Intelligence
 
-A competitor monitoring prototype with a FastAPI API, PostgreSQL persistence, Celery/Redis jobs, AI-assisted change analysis, PDF reports, and a Next.js dashboard.
+Track changes to competitors’ homepages and pricing pages, review what changed, and turn the findings into downloadable reports.
 
-## Current capabilities
+**[Open the live demo](https://anjalibahukhandi3.github.io/Competitor-Intelligence/)** · [Screenshots](#screenshots) · [Run locally](#local-development)
 
-- JWT registration and login
-- User-owned competitor CRUD
-- Manual and scheduled monitoring jobs for competitor homepages and `/pricing`
-- Snapshot history and Gemini-assisted change classification
-- Asynchronous reports and PDF download
-- Dashboard, monitoring, reports, analytics, and theme preference screens
+The demo uses six fictional companies. Open **Monitoring** and filter by **Pricing** to see which companies changed their plans. Scans and reports are simulated in your browser. Reload to reset your changes. Real scans and PDF downloads require the backend.
 
-Monitoring is currently a global daily schedule. Per-competitor monitored URL lists and frequency controls are not implemented. Password recovery, email verification, login rate limiting, profile editing, and notification preferences are also not implemented. The unused MCP adapter modules intentionally fail instead of returning fabricated results; production scraping and research use the direct Firecrawl and Tavily clients.
+## Screenshots
+
+### Dashboard
+
+[![Dashboard showing tracked companies, active monitoring, reports and recent changes](docs/screenshots/dashboard.png)](https://anjalibahukhandi3.github.io/Competitor-Intelligence/dashboard/)
+
+### Monitoring
+
+![Monitoring feed with category and impact filters for competitor updates](docs/screenshots/monitoring.png)
+
+<details>
+<summary>View the homepage and competitor directory</summary>
+
+![Competitor Intelligence homepage](docs/screenshots/home.png)
+
+![Directory of sample competitors with website, industry and monitoring status](docs/screenshots/competitors.png)
+
+</details>
+
+## How it works
+
+1. **Add competitors.** Register an account, then save the companies and websites you want to follow.
+2. **Capture snapshots.** Run a scan manually or let the daily Celery job check each homepage and its `/pricing` page.
+3. **Review changes.** Gemini helps classify updates by category and impact. Open a competitor’s timeline to inspect previous snapshots.
+4. **Generate a report.** A background worker prepares the analysis. Open the completed report in the dashboard or download a PDF.
+
+The Next.js dashboard calls a FastAPI backend. PostgreSQL stores competitor records and monitoring history. Celery and Redis handle background work. Firecrawl retrieves page content and Tavily provides research results.
+
+The prototype uses one daily schedule for all competitors. Custom URL lists and individual scan schedules are still pending. See [production readiness](PRODUCTION_READINESS.md) for authentication limits and deployment risks.
 
 ## Local development
 
-1. Copy `.env.example` to `.env`, then set a unique `JWT_SECRET_KEY` and the AI provider keys needed for scans and reports.
+Use Python 3.12 or 3.13, uv, Node.js with npm, and Docker Compose. Run the commands from the repository root in PowerShell.
+
+1. Copy `.env.example` to `.env`, then set a unique `JWT_SECRET_KEY`. Supply `GEMINI_API_KEY`, `FIRECRAWL_API_KEY`, and `TAVILY_API_KEY` for scans and reports.
 2. Start PostgreSQL and Redis with `docker compose -f docker/docker-compose.yml up -d db redis`. If `competitor_intel_db` or `competitor_intel_redis` already exists, inspect it with `docker ps -a`; reuse it if it is running or start it if stopped. Do not remove a container or volume that holds data.
 3. Install dependencies and apply migrations:
 
@@ -46,11 +71,16 @@ Monitoring is currently a global daily schedule. Per-competitor monitored URL li
 
    ```powershell
    Set-Location frontend
+   if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
    npm.cmd ci
    npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
    ```
 
 The frontend API base is configured in `frontend/.env.local` and should point to the API origin, normally `http://127.0.0.1:8000`. Development API documentation is at `/docs` on the API origin.
+
+## Rebuild the GitHub Pages demo
+
+After installing the frontend dependencies, run `node docs/demo/build.mjs` from the repository root. The script copies the frontend into a temporary directory, replaces authentication and API calls with [sample data](docs/demo/sample.js), and prints the static export directory. Publish the contents of that directory, including `.nojekyll`, to the root of the `gh-pages` branch. The export uses the `/Competitor-Intelligence` base path.
 
 ## Production deployment template
 
