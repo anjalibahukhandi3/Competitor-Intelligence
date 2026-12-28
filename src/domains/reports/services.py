@@ -18,7 +18,7 @@ import os
 import uuid
 
 from src.domains.competitors.repositories import CompetitorRepository
-from src.domains.reports.models import Report, REPORT_STATUS_PENDING
+from src.domains.reports.models import Report, REPORT_STATUS_PENDING, REPORT_STATUS_FAILED
 from src.domains.reports.repositories import ReportRepository
 from src.domains.reports.schemas import (
     ReportListResponse,
@@ -102,7 +102,12 @@ class ReportService:
         #   services → tasks → celery_app → (settings) [OK], but future
         #   AI integrations inside tasks may import back into services.
         from src.jobs.tasks import generate_report_task  # noqa: PLC0415
-        generate_report_task.delay(report.id)
+        try:
+            generate_report_task.delay(report.id)
+        except Exception:
+            report.status = REPORT_STATUS_FAILED
+            await self.report_repo.update(report)
+            raise
 
         return ReportTriggerResponse(
             report_id=report.id,

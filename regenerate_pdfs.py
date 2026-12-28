@@ -16,8 +16,6 @@ from src.domains.competitors.models import Competitor
 from src.domains.reports.models import REPORT_STATUS_COMPLETED, Report
 from src.domains.snapshots.models import ChangeEvent
 
-MAX_CHANGES = 10  # same number the report pipeline includes
-
 
 async def regenerate_pdfs(user_id: str | None) -> int:
     """Regenerates PDFs for one user, or for everyone when user_id is None.
@@ -47,7 +45,6 @@ async def regenerate_pdfs(user_id: str | None) -> int:
                         ChangeEvent.created_at <= report.created_at,
                     )
                     .order_by(ChangeEvent.created_at.desc())
-                    .limit(MAX_CHANGES)
                 )
             ).scalars().all()
             try:

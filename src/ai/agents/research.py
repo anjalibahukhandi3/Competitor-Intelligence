@@ -36,7 +36,7 @@ class ResearchAgent(BaseAgent[ResearchAgentInput, ResearchAgentOutput]):
             f"Page Title: {scrape_result.get('title', '')}\n"
             f"Page Description: {scrape_result.get('description', '')}\n\n"
             f"Scraped Website Markdown Content:\n"
-            f"{markdown_content[:10000]}\n\n"
+            f"{markdown_content[:120000]}\n\n"
             f"Extract and analyze {input.competitor_name}'s product offerings, value proposition, "
             f"tech stack signals, target customers, and key differentiators."
         )
@@ -46,8 +46,10 @@ class ResearchAgent(BaseAgent[ResearchAgentInput, ResearchAgentOutput]):
             "Examine the provided website content and extract accurate structural data."
         )
 
-        return await self.gemini.extract_structured(
+        result = await self.gemini.extract_structured(
             prompt=prompt,
             schema_class=ResearchAgentOutput,
             system_prompt=system_prompt,
         )
+        result.source_urls = [input.competitor_url]
+        return result

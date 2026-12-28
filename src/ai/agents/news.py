@@ -50,8 +50,10 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
             "Examine search results and extract accurate, structured news intelligence."
         )
 
-        return await self.gemini.extract_structured(
+        result = await self.gemini.extract_structured(
             prompt=prompt,
             schema_class=NewsAgentOutput,
             system_prompt=system_prompt,
         )
+        result.source_urls = [r["url"] for r in search_results if r.get("url")]
+        return result

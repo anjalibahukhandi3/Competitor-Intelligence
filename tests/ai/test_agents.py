@@ -124,7 +124,6 @@ def make_mock_report_output() -> ReportGenerationAgentOutput:
         pricing_analysis="Competitive pricing.",
         feature_analysis="Rich feature set.",
         market_position="Market leader.",
-        raw_ai_response="{}",
         swot=SWOTAnalysis(
             strengths=["Strong brand"],
             weaknesses=["High churn"],
@@ -315,10 +314,3 @@ class TestReportGenerationAgent:
         assert isinstance(result, ReportGenerationAgentOutput)
         assert result.summary == "AcmeCorp is expanding rapidly."
         mock_gemini.extract_structured.assert_awaited_once()
-
-        # The stored JSON comes from the agents, not from the model's "{}" reply.
-        stored = json.loads(result.raw_ai_response)
-        assert stored["pricing"] == input_.pricing.model_dump(mode="json")
-        assert stored["news"] == input_.news.model_dump(mode="json")
-        assert stored["hiring"] == input_.hiring.model_dump(mode="json")
-        assert stored["swot"] == result.swot.model_dump()

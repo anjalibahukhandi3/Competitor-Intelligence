@@ -112,7 +112,7 @@ class ChangeEventRepository:
     async def get_by_competitor(
         self,
         competitor_id: str,
-        limit: int = 100,
+        limit: int | None = 100,
         category: str | None = None,
     ) -> list[ChangeEvent]:
         """Returns change events for a competitor, newest first.

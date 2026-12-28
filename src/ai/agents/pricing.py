@@ -33,7 +33,8 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             scrape_result = await self.firecrawl.scrape(pricing_url)
         except FirecrawlException:
             # Fallback to main URL if /pricing URL fails or doesn't exist
-            scrape_result = await self.firecrawl.scrape(input.competitor_url)
+            pricing_url = input.competitor_url
+            scrape_result = await self.firecrawl.scrape(pricing_url)
 
         markdown_content = scrape_result.get("markdown", "")
 
@@ -41,7 +42,7 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             f"Competitor Name: {input.competitor_name}\n"
             f"Pricing URL: {pricing_url}\n\n"
             f"Scraped Pricing Page Content:\n"
-            f"{markdown_content[:10000]}\n\n"
+            f"{markdown_content[:120000]}\n\n"
             f"Extract all pricing tiers, prices, billing cycles, key features, and determine "
             f"whether a free tier or enterprise tier exists, along with overall pricing model."
         )
@@ -51,8 +52,10 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             "Extract and normalize pricing models, plans, and tier feature lists into structured JSON."
         )
 
-        return await self.gemini.extract_structured(
+        result = await self.gemini.extract_structured(
             prompt=prompt,
             schema_class=PricingAgentOutput,
             system_prompt=system_prompt,
         )
+        result.source_urls = [pricing_url]
+        return result

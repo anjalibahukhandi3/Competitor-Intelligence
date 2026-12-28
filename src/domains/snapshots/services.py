@@ -26,6 +26,7 @@ import structlog
 
 from src.ai.clients.firecrawl import FirecrawlClient
 from src.ai.clients.gemini import GeminiClient
+from src.ai.exceptions import AIConfigurationException, FirecrawlException, PageNotFoundException
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.reports.repositories import ReportRepository
 from src.domains.snapshots.models import ChangeEvent, CompetitorSnapshot
@@ -45,11 +46,6 @@ logger = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 # SnapshotService
 # ---------------------------------------------------------------------------
-
-
-#: Statuses that say a page is really gone. Any other error (rate limit, block,
-#: server failure) means the page was not read, not that its content changed.
-_PAGE_GONE_STATUSES = frozenset({404, 410})
 
 
 @dataclass(frozen=True)
@@ -95,8 +91,8 @@ class SnapshotService:
         ------
         ValueError
             When the competitor does not exist or its URL cannot be monitored.
-        RuntimeError
-            When neither page could be read.
+        FirecrawlException
+            When neither page has any content to record.
         """
         log = logger.bind(competitor_id=competitor_id)
 
@@ -110,12 +106,14 @@ class SnapshotService:
 
         homepage_md = await self._read_page(website)
         pricing_md = await self._read_page(f"{website}/pricing")
-        if homepage_md is None and pricing_md is None:
-            raise RuntimeError("All competitor page crawls failed; no snapshot was recorded")
+        if not homepage_md and not pricing_md:
+            raise FirecrawlException("All competitor page crawls failed; no snapshot was recorded")
 
         previous = await self.snapshot_repo.get_latest_by_competitor(competitor_id)
-        if previous and previous.source_url and previous.source_url != website:
-            log.info("Website address changed — starting a new baseline")
+        if previous and previous.source_url != website:
+            # Also true for snapshots without an address: those were read with
+            # older crawl settings, so comparing them would show false changes.
+            log.info("Latest snapshot is not comparable — starting a new baseline")
             previous = None
 
         # A page that could not be read keeps its last known content, so it is
@@ -146,17 +144,17 @@ class SnapshotService:
         return SnapshotCapture(snapshot=snapshot, previous=previous, is_new=True)
 
     async def _read_page(self, url: str) -> str | None:
-        """Returns a page's markdown, or None when the page could not be read."""
+        """Returns a page's markdown, "" when it is gone, or None when it could not be read."""
         log = logger.bind(page_url=url)
         try:
             result = await self.firecrawl.scrape(url)
+        except AIConfigurationException:
+            raise
+        except PageNotFoundException:
+            log.info("Page does not exist")
+            return ""
         except Exception as exc:
             log.warning("Page crawl failed", error=str(exc))
-            return None
-
-        status = result.get("status_code")
-        if isinstance(status, int) and status >= 400 and status not in _PAGE_GONE_STATUSES:
-            log.warning("Page returned an error", status_code=status)
             return None
 
         markdown = result.get("markdown") or ""

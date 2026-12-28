@@ -153,6 +153,10 @@ class ReportGenerationAgentInput(BaseModel):
 class ResearchAgentOutput(BaseModel):
     """Structured findings from the competitor's homepage and product pages."""
 
+    source_urls: list[str] = Field(
+        default_factory=list,
+        description="Leave empty — the application records the pages it read",
+    )
     tagline: str = Field(description="The competitor's marketing tagline or value proposition")
     primary_use_cases: list[str] = Field(
         description="Top use cases the competitor targets",
@@ -175,6 +179,10 @@ class ResearchAgentOutput(BaseModel):
 class NewsAgentOutput(BaseModel):
     """Curated news and press release intelligence."""
 
+    source_urls: list[str] = Field(
+        default_factory=list,
+        description="Leave empty — the application records the pages it read",
+    )
     items: list[NewsItem] = Field(description="List of relevant news items found")
     overall_sentiment: Literal["positive", "neutral", "negative", "mixed", "unknown"] = Field(
         default="unknown",
@@ -189,6 +197,10 @@ class NewsAgentOutput(BaseModel):
 class PricingAgentOutput(BaseModel):
     """Structured pricing intelligence."""
 
+    source_urls: list[str] = Field(
+        default_factory=list,
+        description="Leave empty — the application records the pages it read",
+    )
     tiers: list[PricingTier] = Field(description="All detected pricing tiers")
     has_free_tier: bool = Field(description="Whether a free plan is offered")
     has_enterprise_tier: bool = Field(description="Whether a custom enterprise plan exists")
@@ -201,6 +213,10 @@ class PricingAgentOutput(BaseModel):
 class HiringAgentOutput(BaseModel):
     """Job posting trend intelligence."""
 
+    source_urls: list[str] = Field(
+        default_factory=list,
+        description="Leave empty — the application records the pages it read",
+    )
     postings: list[JobPosting] = Field(description="All detected job postings")
     total_open_roles: int = Field(description="Total count of active open roles found")
     top_departments: list[str] = Field(description="Departments with the most open roles")
@@ -226,10 +242,6 @@ class ReportGenerationAgentOutput(BaseModel):
     pricing_analysis: str = Field(description="Narrative analysis of their pricing strategy")
     feature_analysis: str = Field(description="Product feature comparison narrative")
     market_position: str = Field(description="Assessment of their market positioning")
-    raw_ai_response: str = Field(
-        default="",
-        description="Leave empty — the application stores the collected signals here",
-    )
     swot: SWOTAnalysis = Field(description="Structured SWOT breakdown")
     recommendations: list[Recommendation] = Field(
         default_factory=list,

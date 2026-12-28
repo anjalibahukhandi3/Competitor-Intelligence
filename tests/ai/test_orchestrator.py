@@ -15,6 +15,7 @@ Design
 
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
@@ -109,7 +110,6 @@ def make_mock_report_output() -> ReportGenerationAgentOutput:
         pricing_analysis="Premium pricing model.",
         feature_analysis="Feature complete.",
         market_position="Leader in space.",
-        raw_ai_response="{}",
         swot=SWOTAnalysis(
             strengths=["Strong engineering team"],
             weaknesses=["High pricing"],
@@ -241,8 +241,16 @@ class TestIntelligenceOrchestratorHappyPath:
         repo = _make_mock_repository(report=report)
         orchestrator = IntelligenceOrchestrator("report-999", repo)
 
-        await orchestrator.run_pipeline()
+        result = await orchestrator.run_pipeline()
 
+        # The stored JSON is what the agents returned, which the PDF is built from.
+        stored = json.loads(report.raw_ai_response)
+        for signal in ("research", "news", "pricing", "hiring"):
+            assert stored[signal] == getattr(result, signal).model_dump(mode="json")
+        assert stored["swot"] == result.report_generation.swot.model_dump()
+        assert stored["recommendations"] == [
+            rec.model_dump() for rec in result.report_generation.recommendations
+        ]
         fields = [
             report.summary,
             report.strengths,

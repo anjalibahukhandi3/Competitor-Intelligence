@@ -213,16 +213,11 @@ async def _load_recent_change_events(
     `ChangeDetector`) rather than re-running detection — `generate_report_task`
     stays a consumer of that data, not a second implementation of it.
     """
-    try:
-        from src.domains.snapshots.repositories import ChangeEventRepository  # noqa: PLC0415
+    from src.domains.snapshots.repositories import ChangeEventRepository
 
-        change_repo = ChangeEventRepository(session)
-        events = await change_repo.get_by_competitor(competitor_id, limit=10)
-        log.info("change_detection_completed", change_count=len(events), source="existing_snapshots")
-        return events
-    except Exception as exc:  # noqa: BLE001 - never let a lookup failure break the report
-        log.warning("change_detection_lookup_failed", error=str(exc))
-        return []
+    events = await ChangeEventRepository(session).get_by_competitor(competitor_id, limit=None)
+    log.info("change_detection_completed", change_count=len(events), source="existing_snapshots")
+    return events
 
 
 async def _run_pipeline(report_id: str) -> None:
@@ -563,13 +558,3 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
             "change_count": len(events),
             "skipped": False,
         }
-
-
-@celery_app.task(name="tasks.execute_competitor_analysis_pipeline")
-def execute_competitor_analysis_pipeline(competitor_id: str) -> str:
-    """Legacy task stub — kept for backward compatibility with existing tests.
-
-    Superseded by ``generate_report_task`` which operates on report IDs.
-    """
-    logger.info("Competitor analysis pipeline triggered", competitor_id=competitor_id)
-    return f"Completed analysis for {competitor_id}"

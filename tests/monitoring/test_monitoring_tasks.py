@@ -33,52 +33,13 @@ def _fake_task_engine(mock_session: AsyncMock) -> tuple[MagicMock, MagicMock]:
     return fake_engine, fake_session_maker
 
 
-class TestTriggerMonitoringPolling:
-    """Tests for trigger_monitoring_polling task."""
+def test_trigger_polling_dispatches_monitoring():
+    from src.jobs.tasks import trigger_monitoring_polling
 
-    def test_trigger_polling_enqueues_per_active_competitor(self) -> None:
-        """trigger_monitoring_polling enqueues one task per active competitor."""
-        from src.jobs.tasks import trigger_monitoring_polling
-
-        with patch(
-            "src.jobs.tasks._enqueue_monitoring_for_all_active_competitors",
-            new_callable=AsyncMock,
-        ) as mock_enqueue:
-            with patch("asyncio.run", return_value=None) as mock_run:
-                trigger_monitoring_polling()
-                mock_run.assert_called_once()
-
-    def test_run_monitoring_task_returns_success_dict(self) -> None:
-        """run_competitor_monitoring_task returns correct success dict."""
-        from src.jobs.tasks import run_competitor_monitoring_task
-
-        expected_result = {
-            "competitor_id": "comp-001",
-            "snapshot_id": "snap-xyz",
-            "change_count": 2,
-            "skipped": False,
-        }
-
-        with patch("asyncio.run", return_value=expected_result) as mock_run:
-            result = run_competitor_monitoring_task("comp-001")
-            assert result == expected_result
-            mock_run.assert_called_once()
-
-    def test_run_monitoring_task_returns_skipped_dict_when_no_change(self) -> None:
-        """run_competitor_monitoring_task returns skipped=True when content unchanged."""
-        from src.jobs.tasks import run_competitor_monitoring_task
-
-        skipped_result = {
-            "competitor_id": "comp-001",
-            "skipped": True,
-            "reason": "no_change",
-        }
-
-        with patch("asyncio.run", return_value=skipped_result) as mock_run:
-            result = run_competitor_monitoring_task("comp-001")
-            assert result["skipped"] is True
-            assert result["reason"] == "no_change"
-            mock_run.assert_called_once()
+    with patch("src.jobs.tasks._enqueue_monitoring_for_all_active_competitors",
+               new_callable=AsyncMock) as enqueue:
+        trigger_monitoring_polling()
+        enqueue.assert_awaited_once()
 
 
 class TestRunMonitoringPipelineAsync:

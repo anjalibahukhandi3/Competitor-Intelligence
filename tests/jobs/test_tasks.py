@@ -109,9 +109,8 @@ async def test_run_pipeline_marks_failed_and_disposes_engine_on_error() -> None:
 def test_generate_report_task_returns_completed() -> None:
     """Tests synchronous generate_report_task runs asyncio.run(_run_pipeline) and returns result dict."""
     report_id = "task-report-id-99"
-    with patch("src.jobs.tasks.asyncio") as mock_asyncio:
-        mock_asyncio.run = MagicMock(return_value=None)
+    with patch("src.jobs.tasks._run_pipeline", new_callable=AsyncMock) as pipeline:
         from src.jobs.tasks import generate_report_task
         res = generate_report_task(report_id)
         assert res == {"report_id": report_id, "result": "completed"}
-        mock_asyncio.run.assert_called_once()
+        pipeline.assert_awaited_once_with(report_id)

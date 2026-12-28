@@ -46,8 +46,10 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
             "Extract job openings and organizational hiring signals from search data."
         )
 
-        return await self.gemini.extract_structured(
+        result = await self.gemini.extract_structured(
             prompt=prompt,
             schema_class=HiringAgentOutput,
             system_prompt=system_prompt,
         )
+        result.source_urls = [r["url"] for r in search_results if r.get("url")]
+        return result

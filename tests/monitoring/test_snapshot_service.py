@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from src.ai.exceptions import AIConfigurationException, FirecrawlException, PageNotFoundException
 from src.domains.snapshots.services import SnapshotService
 
 
@@ -161,7 +162,7 @@ class TestSnapshotService:
         failing_firecrawl.scrape.side_effect = Exception("Connection timeout")
 
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, failing_firecrawl)
-        with pytest.raises(RuntimeError, match="All competitor page crawls failed"):
+        with pytest.raises(FirecrawlException, match="All competitor page crawls failed"):
             await service.capture_snapshot(COMPETITOR_ID)
 
     async def test_get_snapshot_returns_schema_when_found(
@@ -228,11 +229,10 @@ class TestSnapshotService:
         "pricing_result",
         [
             Exception("Connection timeout"),
-            {"markdown": "Service unavailable", "status_code": 503},
-            {"markdown": "Are you a robot?", "status_code": 403},
-            {"markdown": "  ", "status_code": 200},
+            FirecrawlException("No usable page content (origin status 503)"),
+            {"markdown": "  "},
         ],
-        ids=["crawl-error", "server-error", "blocked", "blank"],
+        ids=["crawl-error", "server-error", "blank"],
     )
     async def test_unreadable_page_keeps_last_known_content(
         self,
@@ -259,24 +259,27 @@ class TestSnapshotService:
         mock_snapshot_repo.get_latest_by_competitor.return_value = _make_fake_snapshot()
         firecrawl = AsyncMock()
         firecrawl.scrape.side_effect = [
-            {"markdown": HOMEPAGE_MD, "status_code": 200},
-            {"markdown": "Page not found", "status_code": 404},
+            {"markdown": HOMEPAGE_MD},
+            PageNotFoundException("Page does not exist"),
         ]
 
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, firecrawl)
         capture = await service.capture_snapshot(COMPETITOR_ID)
 
-        assert capture.snapshot.pricing_content == "Page not found"
+        assert capture.is_new is True
+        assert capture.snapshot.pricing_content == ""
 
-    async def test_new_website_address_starts_a_new_baseline(
+    @pytest.mark.parametrize("stored_address", ["https://old.example.com", None])
+    async def test_incomparable_snapshot_starts_a_new_baseline(
         self,
+        stored_address: str | None,
         mock_firecrawl: AsyncMock,
         mock_snapshot_repo: AsyncMock,
         mock_competitor_repo: AsyncMock,
     ) -> None:
-        """Snapshots of another address are never compared or carried over."""
+        """Snapshots of another address, or with none, are never compared or carried over."""
         latest = _make_fake_snapshot()
-        latest.source_url = "https://old.example.com"
+        latest.source_url = stored_address
         mock_snapshot_repo.get_latest_by_competitor.return_value = latest
 
         service = self._make_service(mock_snapshot_repo, mock_competitor_repo, mock_firecrawl)
@@ -285,3 +288,14 @@ class TestSnapshotService:
         assert capture.is_new is True
         assert capture.previous is None
         assert capture.snapshot.source_url == "https://acmecorp.example.com"
+
+    async def test_missing_api_key_is_reported_as_such(
+        self, mock_snapshot_repo: AsyncMock, mock_competitor_repo: AsyncMock
+    ) -> None:
+        """A configuration problem is not hidden behind "crawl failed", which is retried."""
+        firecrawl = AsyncMock()
+        firecrawl.scrape.side_effect = AIConfigurationException("Firecrawl API key is not configured.")
+
+        service = self._make_service(mock_snapshot_repo, mock_competitor_repo, firecrawl)
+        with pytest.raises(AIConfigurationException):
+            await service.capture_snapshot(COMPETITOR_ID)

@@ -8,6 +8,11 @@ class FirecrawlException(AIExecutionException):
     pass
 
 
+class PageNotFoundException(FirecrawlException):
+    """Raised when the site says that a page does not exist (404 or 410)."""
+    pass
+
+
 class TavilyException(AIExecutionException):
     """Raised when Tavily search or news retrieval API operations fail."""
     pass

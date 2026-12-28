@@ -14,8 +14,8 @@ Design decisions
 - WeasyPrint is imported lazily inside generate_pdf() to keep module-level
   startup safe in environments where GTK/Pango C-libraries are absent.
   This also allows tests to patch ``src.core.pdf.generator.HTML`` cleanly.
-- When WeasyPrint cannot run (e.g. Pango is missing on Windows) a plain but
-  readable backup PDF is written with reportlab and an error is logged. If that
+- When WeasyPrint cannot run (e.g. Pango is missing on Windows) the simpler
+  layout in ``plain_report`` is written with reportlab and an error is logged. If that
   fails too, PDFGenerationError is raised: a blank PDF is never saved.
 """
 
@@ -24,8 +24,6 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime
-from html import escape
-from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -33,6 +31,7 @@ from typing import Any
 import structlog
 from jinja2 import Environment, FileSystemLoader
 
+from src.core.pdf.plain_report import PlainReportRenderer
 from src.domains.reports.models import Report
 from src.exceptions import AppException
 
@@ -116,46 +115,6 @@ def _format_date(value: Any) -> str:
     return value.strftime("%B %d, %Y") if isinstance(value, datetime) else ""
 
 
-class _BlockExtractor(HTMLParser):
-    """Collects the text of rendered HTML as (tag, text) blocks for the backup PDF."""
-
-    _SKIP = {"script", "style", "title"}
-    _BLOCKS = {"h1", "h2", "h3", "h4", "p", "li", "div", "tr"}
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.blocks: list[tuple[str, str]] = []
-        self._tag = "p"
-        self._parts: list[str] = []
-        self._skipping = False
-
-    def handle_starttag(self, tag: str, attrs: Any) -> None:
-        if tag in self._SKIP:
-            self._skipping = True
-        elif tag in self._BLOCKS:
-            self.flush()
-            self._tag = tag
-        elif tag in {"td", "th"} and self._parts:
-            self._parts.append(" | ")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in self._SKIP:
-            self._skipping = False
-        elif tag in self._BLOCKS:
-            self.flush()
-
-    def handle_data(self, data: str) -> None:
-        if not self._skipping:
-            self._parts.append(data)
-
-    def flush(self) -> None:
-        text = " ".join("".join(self._parts).split()).strip(" |")
-        if text:
-            self.blocks.append((self._tag, text))
-        self._parts = []
-        self._tag = "p"
-
-
 class PDFReportGenerator:
     """Generates professional PDF reports from Report ORM models."""
 
@@ -218,9 +177,23 @@ class PDFReportGenerator:
             SimpleNamespace(
                 title=item.get("title") or "", description=item.get("description") or ""
             )
-            for item in (raw_recommendations if isinstance(raw_recommendations, list) else [])
-            if isinstance(item, dict) and (item.get("title") or item.get("description"))
+            for item in (
+                raw if isinstance(raw, dict) else {"description": str(raw)}
+                for raw in (raw_recommendations if isinstance(raw_recommendations, list) else [])
+                if raw
+            )
+            if item.get("title") or item.get("description")
         ]
+
+        # Pages the findings came from, each listed once. Only web links are shown.
+        sources = list(
+            dict.fromkeys(
+                url
+                for key in ("research", "pricing", "news", "hiring")
+                for url in (raw_data.get(key) or {}).get("source_urls") or []
+                if isinstance(url, str) and url.startswith(("http://", "https://"))
+            )
+        )
 
         # Convert raw agent output dicts into SimpleNamespace trees for clean
         # Jinja2 dot-notation access (avoids dict.items() method collision).
@@ -268,6 +241,7 @@ class PDFReportGenerator:
                 if text
             ],
             "recommendations": recommendations,
+            "sources": sources,
         }
 
     def generate_html(self, report: Report, changes: list[Any] | None = None) -> str:
@@ -305,8 +279,11 @@ class PDFReportGenerator:
         Raises
         ------
         PDFGenerationError
-            Neither WeasyPrint nor the reportlab backup could produce a PDF.
+            The report has no summary, or no renderer could produce a PDF.
         """
+        if not (report.summary or "").strip():
+            raise PDFGenerationError(f"Report {report.id} has no summary to publish")
+
         out_dir = Path(output_dir) if output_dir else DEFAULT_OUTPUT_DIR
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -328,13 +305,13 @@ class PDFReportGenerator:
                     raise OSError("WeasyPrint could not load (is Pango installed?)")
                 weasyprint_html(string=html_content).write_pdf(target=str(temp_path))
                 logger.info("PDF report generated via WeasyPrint", pdf_path=str(file_path))
-            except Exception as exc:  # noqa: BLE001 - any failure falls back to the plain PDF
+            except Exception as exc:  # noqa: BLE001 - any failure falls back to the plain layout
                 logger.error(
-                    "WeasyPrint failed — writing plain backup PDF without the report design",
+                    "WeasyPrint failed — writing the simpler layout",
                     report_id=report.id,
                     error=str(exc),
                 )
-                self._write_fallback_pdf(file_path=temp_path, html_content=html_content)
+                PlainReportRenderer().write(report, temp_path, changes)
             temp_path.replace(file_path)
         except Exception as exc:
             raise PDFGenerationError(
@@ -344,39 +321,3 @@ class PDFReportGenerator:
             temp_path.unlink(missing_ok=True)
 
         return str(file_path).replace("\\", "/")
-
-    def _write_fallback_pdf(self, file_path: Path, html_content: str) -> None:
-        """Writes the report text as a plain PDF with reportlab (no design or tables)."""
-        from reportlab.lib.pagesizes import A4  # noqa: PLC0415
-        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet  # noqa: PLC0415
-        from reportlab.platypus import Paragraph, SimpleDocTemplate  # noqa: PLC0415
-
-        base = getSampleStyleSheet()
-        body = ParagraphStyle("Body", parent=base["BodyText"], fontSize=10, leading=14)
-        styles = {
-            "h1": base["Title"],
-            "h2": base["Heading2"],
-            "h3": base["Heading3"],
-            "h4": base["Heading4"],
-            "li": ParagraphStyle("Item", parent=body, leftIndent=14, bulletIndent=4),
-        }
-
-        parser = _BlockExtractor()
-        parser.feed(html_content)
-        parser.close()
-        parser.flush()
-
-        # Text is escaped because reportlab parses paragraph text as markup.
-        story = [
-            Paragraph(escape(text), styles.get(tag, body), bulletText="•" if tag == "li" else None)
-            for tag, text in parser.blocks
-        ]
-        SimpleDocTemplate(
-            str(file_path),
-            pagesize=A4,
-            rightMargin=50,
-            leftMargin=50,
-            topMargin=50,
-            bottomMargin=50,
-        ).build(story)
-        logger.info("Backup PDF written via reportlab")

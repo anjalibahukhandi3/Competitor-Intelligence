@@ -15,7 +15,12 @@ import pytest
 from src.ai.clients.firecrawl import FirecrawlClient
 from src.ai.clients.gemini import GeminiClient
 from src.ai.clients.tavily import TavilyClient
-from src.ai.exceptions import AIConfigurationException, FirecrawlException, GeminiException, TavilyException
+from src.ai.exceptions import (
+    AIConfigurationException,
+    FirecrawlException,
+    GeminiException,
+    TavilyException,
+)
 
 
 @pytest.mark.asyncio
@@ -45,14 +50,18 @@ async def test_tavily_raises_configuration_exception_for_placeholder_key() -> No
 
 
 @pytest.mark.asyncio
-async def test_gemini_generate_text_raises_configuration_exception_for_placeholder_key() -> None:
+async def test_gemini_generate_text_raises_configuration_exception_for_placeholder_key() -> (
+    None
+):
     client = GeminiClient(api_key="your_gemini_api_key_here")
     with pytest.raises(AIConfigurationException):
         await client.generate_text("prompt")
 
 
 @pytest.mark.asyncio
-async def test_gemini_extract_structured_raises_configuration_exception_for_placeholder_key() -> None:
+async def test_gemini_extract_structured_raises_configuration_exception_for_placeholder_key() -> (
+    None
+):
     from pydantic import BaseModel
 
     class _Schema(BaseModel):
@@ -72,3 +81,28 @@ def test_ai_configuration_exception_is_not_a_service_specific_exception() -> Non
     assert not issubclass(AIConfigurationException, FirecrawlException)
     assert not issubclass(AIConfigurationException, TavilyException)
     assert not issubclass(AIConfigurationException, GeminiException)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"success": False},
+        {"data": {"markdown": "   "}},
+        {"data": {"markdown": "Not found", "metadata": {"statusCode": 404}}},
+    ],
+)
+async def test_invalid_scrape_is_never_a_success(payload):
+    from unittest.mock import AsyncMock, patch
+    import httpx
+    from src.ai.clients.firecrawl import FirecrawlClient
+    from src.ai.exceptions import FirecrawlException
+
+    with patch.object(
+        httpx.AsyncClient,
+        "post",
+        new_callable=AsyncMock,
+        return_value=httpx.Response(200, json=payload),
+    ) as post:
+        with pytest.raises(FirecrawlException):
+            await FirecrawlClient(api_key="fixture").scrape("https://example.com")
+        assert post.call_args.kwargs["json"]["maxAge"] == 0

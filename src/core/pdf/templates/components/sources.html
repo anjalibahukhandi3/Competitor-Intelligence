@@ -1,0 +1,10 @@
+{% if sources %}
+<div class="section-container">
+    <h2>10. Sources Reviewed</h2>
+    <ul>
+        {% for url in sources %}
+        <li>{{ url }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}

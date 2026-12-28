@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pypdf import PdfReader
 
 from src.core.pdf.generator import (
     PDFGenerationError,
@@ -202,7 +203,7 @@ def test_no_blank_pdf_is_saved_when_every_renderer_fails(sample_report: Report, 
     existing.write_bytes(b"earlier good pdf")
     with (
         patch("src.core.pdf.generator._try_load_weasyprint", return_value=None),
-        patch.dict("sys.modules", {"reportlab.platypus": None}),
+        patch("src.core.pdf.plain_report.SimpleDocTemplate", side_effect=OSError("disk full")),
         pytest.raises(PDFGenerationError),
     ):
         PDFReportGenerator().generate_pdf(sample_report, output_dir=tmp_path)
@@ -234,3 +235,80 @@ def test_text_helpers_clean_bullets_and_shorten_on_words() -> None:
     assert _to_list("plain text") == ["plain text"]
     assert _shorten("Short text.") == "Short text."
     assert _shorten("alpha beta gamma", limit=12) == "alpha beta…"
+
+
+@pytest.fixture(params=["weasyprint", "plain"])
+def read_pdf(request: pytest.FixtureRequest, tmp_path: Path):
+    """Writes a report with one renderer and returns the text of its pages."""
+
+    def read(report: Report, changes: list | None = None) -> list[str]:
+        generator = PDFReportGenerator()
+        if request.param == "plain":
+            with patch("src.core.pdf.generator._try_load_weasyprint", return_value=None):
+                path = generator.generate_pdf(report, tmp_path, changes)
+        else:
+            pytest.importorskip("weasyprint", exc_type=(ImportError, OSError))
+            path = generator.generate_pdf(report, tmp_path, changes)
+        return [" ".join(page.extract_text().split()) for page in PdfReader(path).pages]
+
+    return read
+
+
+def test_both_layouts_contain_the_evidence(sample_report: Report, read_pdf) -> None:
+    raw = json.loads(sample_report.raw_ai_response)
+    raw["pricing"]["source_urls"] = ["https://acme.example.com/pricing", "javascript:alert(1)"]
+    raw["recommendations"] = [
+        {"title": "Compare support", "description": "Before renewal."},
+        "Plain text from an older report.",
+    ]
+    sample_report.raw_ai_response = json.dumps(raw)
+    change = SimpleNamespace(
+        category="Pricing",
+        impact_score="High",
+        created_at=None,
+        summary="Pro tier price increased",
+        added_content="$49",
+        removed_content="$39",
+    )
+
+    text = " ".join(read_pdf(sample_report, [change]))
+
+    for expected in [
+        "Acme Corporation",
+        "accelerating product development",
+        "Real-time diff tracking",
+        "$49/mo",
+        "Daily alerts",
+        "Acme launches v2",
+        "Backend Dev",
+        "FastAPI",
+        "Pro tier price increased",
+        "$39",
+        "Strong brand recognition",
+        "Compare support",
+        "Plain text from an older report.",
+        "https://acme.example.com/pricing",
+    ]:
+        assert expected in text
+    assert "javascript:" not in text
+
+
+def test_long_report_keeps_its_last_item(sample_report: Report, read_pdf) -> None:
+    raw = json.loads(sample_report.raw_ai_response)
+    raw["news"]["items"] = [
+        {"headline": f"Product & pricing <update> {i}", "summary": "Details " * 40}
+        for i in range(40)
+    ]
+    sample_report.raw_ai_response = json.dumps(raw)
+
+    pages = read_pdf(sample_report)
+
+    assert len(pages) > 2
+    assert "Product & pricing <update> 39" in " ".join(pages)
+
+
+def test_report_without_a_summary_is_not_published(sample_report: Report, tmp_path: Path) -> None:
+    sample_report.summary = " "
+    with pytest.raises(PDFGenerationError, match="summary"):
+        PDFReportGenerator().generate_pdf(sample_report, tmp_path)
+    assert not list(tmp_path.iterdir())
