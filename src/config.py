@@ -49,6 +49,11 @@ class ExternalApiSettings(BaseAppSettings):
     firecrawl_api_key: str | None = Field(default=None, alias="FIRECRAWL_API_KEY")
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
     sender_email: str = Field(default="alerts@yourdomain.com", alias="SENDER_EMAIL")
+    whatsapp_access_token: str | None = Field(default=None, alias="WHATSAPP_ACCESS_TOKEN")
+    whatsapp_phone_number_id: str | None = Field(default=None, alias="WHATSAPP_PHONE_NUMBER_ID")
+    whatsapp_template_name: str = Field(default="competitor_alert", alias="WHATSAPP_TEMPLATE_NAME")
+    whatsapp_template_language: str = Field(default="en", alias="WHATSAPP_TEMPLATE_LANGUAGE")
+    whatsapp_api_version: str = Field(default="v23.0", alias="WHATSAPP_API_VERSION")
 
 class Settings(BaseAppSettings):
     """Master Application Settings combining child subgroups."""
@@ -56,6 +61,11 @@ class Settings(BaseAppSettings):
     env: str = Field(default="development", alias="ENV")
     debug: bool = Field(default=True, alias="DEBUG")
     port: int = Field(default=8000, alias="PORT")
+    app_url: str = Field(
+        default="http://localhost:3000",
+        alias="APP_URL",
+        description="Address of the website, used for links in alerts",
+    )
     cors_allowed_origins: str = Field(
         default="http://localhost:3000,http://127.0.0.1:3000",
         alias="CORS_ALLOWED_ORIGINS",

@@ -70,6 +70,7 @@ from src.ai.schemas import PricingAgentOutput
 from src.core.pdf.generator import PDFReportGenerator
 from src.core.utils.email import EmailConfigurationException, send_intelligence_report_email
 from src.database import create_task_engine
+from src.domains.alerts.channels import AlertDeliveryException
 from src.domains.prices.models import PriceReading
 from src.domains.prices.repositories import PriceReadingRepository
 from src.domains.reports.models import (
@@ -574,9 +575,51 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
                 change_count=len(events),
             )
 
+        if events:
+            _queue_alerts(snapshot.id)
+
         return {
             "competitor_id": competitor_id,
             "snapshot_id": snapshot.id,
             "change_count": len(events),
             "skipped": False,
         }
+
+
+def _queue_alerts(snapshot_id: str) -> None:
+    """Hands the alerts to a job of their own, so that a retry never repeats the check."""
+    try:
+        send_change_alerts_task.delay(snapshot_id)
+    except Exception as exc:  # noqa: BLE001 - the check itself is done and saved
+        logger.error("Alerts could not be queued", snapshot_id=snapshot_id, error=str(exc))
+
+
+@celery_app.task(
+    name="tasks.send_change_alerts_task",
+    autoretry_for=(AlertDeliveryException,),
+    max_retries=3,
+    default_retry_delay=60,
+    time_limit=180,
+    soft_time_limit=150,
+)
+def send_change_alerts_task(snapshot_id: str) -> int:
+    """Sends the changes found in one check by email, Slack and WhatsApp, as switched on."""
+    return asyncio.run(_send_change_alerts(snapshot_id))
+
+
+async def _send_change_alerts(snapshot_id: str) -> int:
+    from src.domains.alerts.repositories import AlertRepository  # noqa: PLC0415
+    from src.domains.alerts.services import AlertService  # noqa: PLC0415
+    from src.domains.snapshots.repositories import (  # noqa: PLC0415
+        ChangeEventRepository,
+        SnapshotRepository,
+    )
+
+    async with _task_db_session_maker() as session_maker:
+        async with session_maker() as session:
+            snapshot = await SnapshotRepository(session).get_by_id(snapshot_id)
+            if snapshot is None:
+                return 0
+            return await AlertService(AlertRepository(session)).send_for_snapshot(
+                snapshot, ChangeEventRepository(session), PriceReadingRepository(session)
+            )

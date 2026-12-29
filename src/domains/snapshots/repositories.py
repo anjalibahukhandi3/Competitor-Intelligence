@@ -130,6 +130,11 @@ class ChangeEventRepository:
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
+    async def get_by_snapshot(self, snapshot_id: str) -> list[ChangeEvent]:
+        """Returns the changes found in one check."""
+        stmt = select(ChangeEvent).where(ChangeEvent.snapshot_id == snapshot_id)
+        return list((await self.db.execute(stmt)).scalars().all())
+
     async def count_by_competitor_since(self, user_id: str, since: datetime) -> dict[str, int]:
         """Counts the user's changes since a moment, by competitor ID."""
         from src.domains.competitors.models import Competitor
