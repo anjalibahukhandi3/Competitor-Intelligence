@@ -1,6 +1,6 @@
 # Competitor Intelligence
 
-Track changes to competitors’ homepages and pricing pages, review what changed, and turn the findings into downloadable reports.
+Track changes to competitors’ websites, see how their prices move, compare them with your own company, and turn the findings into downloadable reports.
 
 **[Open the live demo](https://anjalibahukhandi3.github.io/Competitor-Intelligence/)** · [Sample PDF](docs/sample-report.pdf) · [Screenshots](#screenshots) · [Run locally](#local-development)
 
@@ -30,13 +30,42 @@ These show the published demo. The screens in this repository have been redesign
 ## How it works
 
 1. **Add competitors.** Register an account, then save the companies and websites you want to follow.
-2. **Capture snapshots.** Run a scan manually or let the daily Celery job check each homepage and its `/pricing` page.
+2. **Capture snapshots.** Run a scan manually or let the scheduler do it. New competitors are checked once a day, on their homepage and `/pricing` page.
 3. **Review changes.** Gemini helps classify updates by category and impact. Open a competitor’s timeline to inspect previous snapshots.
 4. **Generate a report.** A background worker prepares the analysis. Open the completed report in the dashboard or download a PDF.
 
 The Next.js dashboard calls a FastAPI backend. PostgreSQL stores competitor records and monitoring history. Celery and Redis handle background work. Firecrawl retrieves page content and Tavily provides research results.
 
-The prototype uses one daily schedule for all competitors. Custom URL lists and individual scan schedules are still pending. See [production readiness](PRODUCTION_READINESS.md) for authentication limits and deployment risks.
+See [production readiness](PRODUCTION_READINESS.md) for authentication limits and deployment risks.
+
+## Features
+
+- **Compare** shows companies side by side: prices, plans, features and hiring. Add your own company, or mark one as yours in the Competitors menu, and it comes first.
+- **Price history** charts what each plan cost and lists every price change. Prices are read when a watched pricing page changes and when a report is made.
+- **Ask your data** answers questions such as “Who raised prices this month?” with Gemini, from saved records only, and lists the records it used.
+- **Choose what to watch** sets up to eight pages per competitor and how often they are checked, from every 6 hours to once a week. Celery Beat looks for due checks every hour. Each page is one Firecrawl request per check.
+- **Before and after** compares pictures of a page from two checks and marks the areas that changed. Pictures are kept in `storage/screenshots`.
+- **Alerts** go out by email, Slack or WhatsApp after a check finds a change. All three are off until you set them up.
+
+### Set up alerts
+
+Open **Alerts** in the app to switch a channel on and send a test.
+
+| Channel | What it needs |
+|---|---|
+| Email | `RESEND_API_KEY` and `SENDER_EMAIL` in `.env`, with the sender's domain verified in Resend |
+| Slack | An [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) address, pasted on the Alerts page |
+| WhatsApp | `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` in `.env`, from a WhatsApp Business account, and an approved message template named `competitor_alert` with two variables in its body |
+
+Restart the API and the worker after changing `.env`.
+
+### Try it with sample data
+
+Register a new account, then fill it with four fictional companies and half a year of prices, changes and pictures. The script replaces that account's competitors, and asks first:
+
+```powershell
+uv run python create_test_data.py you@example.com
+```
 
 ## Report coverage
 
