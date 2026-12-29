@@ -12,7 +12,10 @@ All routes follow the thin-router pattern: delegate to services, convert ValueEr
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_current_user
@@ -26,11 +29,13 @@ from src.domains.snapshots.schemas import (
     ChangeEventResponse,
     MonitoringRunRequest,
     MonitoringRunResult,
+    SnapshotComparison,
     SnapshotResponse,
     TimelineResponse,
 )
 from src.domains.snapshots.services import (
     MonitoringService,
+    PictureService,
     SnapshotService,
     TimelineService,
 )
@@ -127,6 +132,49 @@ async def get_snapshot(
         return await service.get_snapshot(snapshot_id, user_id=current_user.id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+# ---------------------------------------------------------------------------
+# GET /snapshots/{snapshot_id}/comparison and its pictures
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/snapshots/{snapshot_id}/comparison",
+    response_model=SnapshotComparison,
+    tags=["Monitoring"],
+    summary="Compare a check's pages with the check before",
+)
+async def compare_snapshot(
+    snapshot_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SnapshotComparison:
+    """Lists each page's pictures before and after, with the areas that changed."""
+    with service_errors_as_http():
+        return await PictureService(SnapshotRepository(db)).get_comparison(snapshot_id, current_user.id)
+
+
+@router.get(
+    "/snapshots/{snapshot_id}/pages/{page}/picture",
+    response_class=FileResponse,
+    tags=["Monitoring"],
+    summary="Picture of one page in a snapshot",
+)
+async def get_page_picture(
+    snapshot_id: str,
+    page: Annotated[int, Path(ge=0)],
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Returns the picture as WebP. A stored picture never changes, so it may be cached."""
+    with service_errors_as_http():
+        path = await PictureService(SnapshotRepository(db)).get_picture_path(
+            snapshot_id, page, current_user.id
+        )
+    return FileResponse(
+        path, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400, immutable"}
+    )
 
 
 # ---------------------------------------------------------------------------

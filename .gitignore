@@ -152,5 +152,8 @@ celerybeat-schedule*
 # Generated reports
 storage/reports/*.pdf
 
+# Pictures of watched pages
+storage/screenshots/
+
 # Environment
 .env

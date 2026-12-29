@@ -35,6 +35,8 @@ def _make_snapshot(
     s.competitor_id = COMPETITOR_ID
     s.homepage_content = homepage
     s.pricing_content = pricing
+    s.source_url = "https://acmecorp.example.com"
+    s.pages = None
     s.created_at = datetime(2026, 7, 30, tzinfo=timezone.utc)
     return s
 

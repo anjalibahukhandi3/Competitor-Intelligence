@@ -1,7 +1,31 @@
 """Pydantic v2 schemas for Competitor domain requests and responses."""
 
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    TypeAdapter,
+    field_validator,
+)
+
+from src.domains.competitors.watching import MAX_WATCHED_PAGES, CheckInterval, PageKind
+
+
+class WatchedPage(BaseModel):
+    """One page to check for changes."""
+
+    url: str = Field(max_length=500, description="Full address of the page")
+    label: str = Field(min_length=1, max_length=60, description="Name shown in the app")
+    kind: PageKind = Field(description="Decides how a change on this page is filed")
+
+    @field_validator("url")
+    @classmethod
+    def check_url(cls, value: str) -> str:
+        return str(TypeAdapter(HttpUrl).validate_python(value.strip())).rstrip("/")
 
 
 class CompetitorCreate(BaseModel):
@@ -51,6 +75,27 @@ class CompetitorUpdate(BaseModel):
     is_own_company: bool | None = Field(
         default=None, description="True marks this as the user's own company"
     )
+    watched_pages: list[WatchedPage] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_WATCHED_PAGES,
+        description="Pages to check; null goes back to the homepage and pricing page",
+    )
+    check_every_hours: CheckInterval | None = Field(
+        default=None, description="Hours between automatic checks"
+    )
+
+    @field_validator("watched_pages")
+    @classmethod
+    def check_pages(cls, pages: list[WatchedPage] | None) -> list[WatchedPage] | None:
+        if pages is None:
+            return None
+        if len({page.url for page in pages}) < len(pages):
+            raise ValueError("Each page can only be listed once")
+        for kind, name in (("homepage", "homepage"), ("pricing", "pricing page")):
+            if sum(page.kind == kind for page in pages) > 1:
+                raise ValueError(f"Only one page can be the {name}")
+        return pages
 
 
 class CompetitorResponse(BaseModel):
@@ -65,6 +110,11 @@ class CompetitorResponse(BaseModel):
     description: str | None = None
     is_active: bool
     is_own_company: bool = False
+    watched_pages: list[WatchedPage] = Field(
+        validation_alias=AliasChoices("pages_to_watch", "watched_pages")
+    )
+    check_every_hours: int
+    last_checked_at: datetime | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

@@ -21,6 +21,7 @@ import pytest
 
 from src.ai.exceptions import FirecrawlException, GeminiException, TavilyException
 from src.ai.orchestrator import IntelligenceOrchestrator
+from src.domains.competitors.watching import default_pages
 from src.ai.schemas import (
     HiringAgentOutput,
     JobPosting,
@@ -159,6 +160,7 @@ def _make_mock_competitor(
     competitor.id = competitor_id
     competitor.company_name = name
     competitor.website = url
+    competitor.pages_to_watch = default_pages(url)
     return competitor
 
 

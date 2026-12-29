@@ -28,7 +28,6 @@ def test_weekly_reports_run_on_monday_after_any_restart(started_days_before: flo
     assert schedule.is_due(started).is_due
 
 
-def test_weekly_reports_run_after_the_daily_check() -> None:
-    daily = SCHEDULE["daily-competitor-monitoring"]["schedule"]
-    weekly = SCHEDULE["weekly-report-email-delivery"]["schedule"]
-    assert max(daily.hour) < min(weekly.hour)
+def test_due_checks_are_looked_for_every_hour() -> None:
+    schedule = SCHEDULE["competitor-monitoring"]["schedule"]
+    assert (schedule.hour, schedule.minute) == (set(range(24)), {0})

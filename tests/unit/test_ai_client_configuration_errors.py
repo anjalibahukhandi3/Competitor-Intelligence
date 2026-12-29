@@ -8,8 +8,9 @@ so a bad key fails a report immediately instead of burning three wasted
 60-second retries that could never succeed.
 """
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
 from src.ai.clients.firecrawl import FirecrawlClient
@@ -106,3 +107,21 @@ async def test_invalid_scrape_is_never_a_success(payload):
         with pytest.raises(FirecrawlException):
             await FirecrawlClient(api_key="fixture").scrape("https://example.com")
         assert post.call_args.kwargs["json"]["maxAge"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failing_screenshot_does_not_cost_the_text(monkeypatch) -> None:
+    """The second attempt asks for the text only."""
+    monkeypatch.setattr("src.ai.clients.firecrawl.asyncio.sleep", AsyncMock())
+    seen = []
+
+    async def answer(self, url, json, headers):
+        seen.append([f if isinstance(f, str) else f["type"] for f in json["formats"]])
+        if len(seen) == 1:
+            return httpx.Response(408)
+        return httpx.Response(200, json={"success": True, "data": {"markdown": "Text"}})
+
+    with patch("httpx.AsyncClient.post", answer):
+        result = await FirecrawlClient(api_key="key").scrape("https://example.com", screenshot=True)
+    assert seen == [["markdown", "screenshot"], ["markdown"]]
+    assert result["markdown"] == "Text" and "screenshot" not in result

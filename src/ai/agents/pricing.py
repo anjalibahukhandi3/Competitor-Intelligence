@@ -27,7 +27,7 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
 
     async def _execute(self, input: PricingAgentInput) -> PricingAgentOutput:  # noqa: A002
         """Crawl competitor pricing page and normalize tiers using Gemini."""
-        pricing_url = f"{input.competitor_url.rstrip('/')}/pricing"
+        pricing_url = input.pricing_url or f"{input.competitor_url.rstrip('/')}/pricing"
 
         try:
             scrape_result = await self.firecrawl.scrape(pricing_url)

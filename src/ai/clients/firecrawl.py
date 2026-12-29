@@ -23,7 +23,7 @@ class FirecrawlClient:
         self.api_key = api_key or settings.external.firecrawl_api_key
         self.timeout = timeout
 
-    async def scrape(self, url: str, retries: int = 3) -> dict[str, str]:
+    async def scrape(self, url: str, retries: int = 3, screenshot: bool = False) -> dict[str, str]:
         """Scrapes a URL and returns its markdown content and page metadata.
 
         Parameters
@@ -32,11 +32,15 @@ class FirecrawlClient:
             The website URL to scrape.
         retries : int
             Number of retries for transient errors (5xx / 429).
+        screenshot : bool
+            Also ask for a picture of the whole page. If that request fails, the
+            next attempt asks for the text only, which matters more.
 
         Returns
         -------
         dict[str, str]
-            Dictionary containing 'markdown', 'title' and 'description'.
+            Dictionary containing 'markdown', 'title' and 'description', and
+            'screenshot' (an address that expires after a day) when there is one.
 
         Raises
         ------
@@ -56,9 +60,10 @@ class FirecrawlClient:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        picture_format = {"type": "screenshot", "fullPage": True, "quality": 80}
         payload = {
             "url": url,
-            "formats": ["markdown"],
+            "formats": ["markdown", picture_format] if screenshot else ["markdown"],
             "maxAge": 0,
             "onlyMainContent": False,
         }
@@ -66,9 +71,13 @@ class FirecrawlClient:
         start_time = time.perf_counter()
         attempt = 0
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        # A full-page picture takes longer than the text alone.
+        timeout = self.timeout * 2 if screenshot else self.timeout
+        async with httpx.AsyncClient(timeout=timeout) as client:
             while attempt < retries:
                 attempt += 1
+                if attempt > 1:
+                    payload["formats"] = ["markdown"]
                 try:
                     log.info("Requesting Firecrawl scrape", attempt=attempt)
                     response = await client.post(endpoint, json=payload, headers=headers)
@@ -98,11 +107,14 @@ class FirecrawlClient:
                             duration_ms=duration_ms,
                             content_length=len(markdown),
                         )
-                        return {
+                        result = {
                             "markdown": markdown,
                             "title": title,
                             "description": description,
                         }
+                        if isinstance(data.get("screenshot"), str):
+                            result["screenshot"] = data["screenshot"]
+                        return result
 
                     log.warning(
                         "Firecrawl API returned non-200 status",
@@ -110,7 +122,11 @@ class FirecrawlClient:
                         duration_ms=duration_ms,
                     )
 
-                    if response.status_code in RETRYABLE_STATUS_CODES and attempt < retries:
+                    # 408 and 422 can be the picture's fault: too slow, or not supported.
+                    retryable = response.status_code in RETRYABLE_STATUS_CODES or (
+                        screenshot and attempt == 1 and response.status_code in (400, 408, 422)
+                    )
+                    if retryable and attempt < retries:
                         await asyncio.sleep(2 ** attempt)
                         continue
 

@@ -36,7 +36,7 @@ def _fake_task_engine(mock_session: AsyncMock) -> tuple[MagicMock, MagicMock]:
 def test_trigger_polling_dispatches_monitoring():
     from src.jobs.tasks import trigger_monitoring_polling
 
-    with patch("src.jobs.tasks._enqueue_monitoring_for_all_active_competitors",
+    with patch("src.jobs.tasks._enqueue_due_checks",
                new_callable=AsyncMock) as enqueue:
         trigger_monitoring_polling()
         enqueue.assert_awaited_once()
@@ -60,6 +60,7 @@ class TestRunMonitoringPipelineAsync:
 
         with patch("src.jobs.tasks.create_task_engine", return_value=(fake_engine, fake_session_maker)), \
              patch("src.domains.snapshots.services.SnapshotService", return_value=fake_snapshot_service), \
+             patch("src.jobs.tasks._save_extras", new_callable=AsyncMock), \
              patch("src.domains.snapshots.services.ChangeDetector"):
             result = await _run_monitoring_pipeline("comp-001")
 
@@ -91,11 +92,15 @@ class TestRunMonitoringPipelineAsync:
         with patch("src.jobs.tasks.create_task_engine", return_value=(fake_engine, fake_session_maker)), \
              patch("src.domains.snapshots.repositories.SnapshotRepository", return_value=fake_snapshot_repo), \
              patch("src.domains.snapshots.services.SnapshotService", return_value=fake_snapshot_service), \
-             patch("src.domains.snapshots.services.ChangeDetector", return_value=fake_change_detector):
+             patch("src.domains.snapshots.services.ChangeDetector", return_value=fake_change_detector), \
+             patch("src.jobs.tasks._save_extras", new_callable=AsyncMock) as save_extras, \
+             patch("src.jobs.tasks.send_change_alerts_task.delay") as queue_alerts:
 
             result = await _run_monitoring_pipeline("comp-001")
 
         assert result.get("change_count") == 2
+        save_extras.assert_awaited_once()
+        queue_alerts.assert_called_once_with("snap-new")
         fake_snapshot_repo.create_with_events.assert_awaited_once_with(fake_new_snapshot, found)
         assert result.get("skipped") is False
         fake_engine.dispose.assert_awaited_once()

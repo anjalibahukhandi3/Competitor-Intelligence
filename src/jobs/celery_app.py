@@ -68,17 +68,16 @@ celery_app.conf.update(
     result_expires=86_400,           # prune results after 24 h (seconds)
 
     # ── Beat schedules ────────────────────────────────────────────────────────
-    # Daily competitor monitoring at 02:00 UTC.
+    # Looks every hour for competitors whose own check interval has passed.
     # Celery Beat must be running alongside the worker for this to fire:
     #   celery -A src.jobs.celery_app beat --loglevel=info
     beat_schedule={
-        "daily-competitor-monitoring": {
+        "competitor-monitoring": {
             "task": "tasks.trigger_monitoring_polling",
-            "schedule": crontab(hour=2, minute=0),  # every day at 02:00 UTC
-            "options": {"expires": 3600},           # discard if not consumed within 1 h
+            "schedule": crontab(minute=0),          # every hour, on the hour
+            "options": {"expires": 3000},           # discard before the next one is sent
         },
-        # Weekly intelligence report + email delivery, every Monday at 03:00 UTC,
-        # an hour after the daily check so that the reports include its changes.
+        # Weekly intelligence report + email delivery, every Monday at 03:00 UTC.
         # A fixed time matters: an interval starts again from zero whenever the
         # scheduler loses its state, for example when its container is replaced.
         # Generates a fresh report (agents -> SWOT -> PDF) for every active

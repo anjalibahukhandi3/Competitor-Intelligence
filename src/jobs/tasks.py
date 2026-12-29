@@ -57,8 +57,9 @@ Error handling strategy
 import asyncio
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import AsyncIterator
+from typing import TYPE_CHECKING, AsyncIterator
 
 import structlog
 from celery import Task
@@ -84,6 +85,9 @@ from src.domains.reports.models import (
 )
 from src.domains.reports.repositories import ReportRepository
 from src.jobs.celery_app import celery_app
+
+if TYPE_CHECKING:
+    from src.domains.snapshots.services import SnapshotCapture
 
 logger = structlog.get_logger(__name__)
 
@@ -451,27 +455,29 @@ def generate_report_task(self, report_id: str) -> dict:
 
 @celery_app.task(name="tasks.trigger_monitoring_polling")
 def trigger_monitoring_polling() -> None:
-    """Celery Beat cron task — runs daily at 02:00 UTC.
+    """Celery Beat cron task — runs every hour.
 
-    Fetches all active competitors and enqueues an individual
-    ``run_competitor_monitoring_task`` for each one so that monitoring
-    work is parallelized across available workers.
+    Finds the active competitors whose own interval has passed and enqueues an
+    individual ``run_competitor_monitoring_task`` for each one so that
+    monitoring work is parallelized across available workers.
     """
-    logger.info("Daily competitor monitoring polling triggered — loading active competitors")
-    asyncio.run(_enqueue_monitoring_for_all_active_competitors())
+    asyncio.run(_enqueue_due_checks())
 
 
-async def _enqueue_monitoring_for_all_active_competitors() -> None:
-    """Fetches all active competitors and enqueues monitoring tasks."""
+async def _enqueue_due_checks() -> None:
+    """Enqueues a check for every competitor that is due."""
     from src.domains.competitors.repositories import CompetitorRepository  # noqa: PLC0415
 
     async with _task_db_session_maker() as session_maker:
         async with session_maker() as session:
             repo = CompetitorRepository(session)
-            competitors = await repo.get_all_active()
-            logger.info("Enqueuing monitoring tasks", count=len(competitors))
-            for competitor in competitors:
-                run_competitor_monitoring_task.delay(competitor.id)
+            now = datetime.now(timezone.utc)
+            due = [competitor.id for competitor in await repo.get_due_for_check(now)]
+            logger.info("Enqueuing monitoring tasks", count=len(due))
+            # Marked first: a check still waiting an hour from now is not queued again.
+            await repo.mark_checked(due, now)
+            for competitor_id in due:
+                run_competitor_monitoring_task.delay(competitor_id)
 
 
 @celery_app.task(name="tasks.trigger_weekly_report_emails")
@@ -513,19 +519,20 @@ async def _enqueue_weekly_reports_for_all_active_competitors() -> None:
     autoretry_for=RETRYABLE_PIPELINE_EXCEPTIONS,
     max_retries=2,
     default_retry_delay=120,
-    time_limit=300,
-    soft_time_limit=270,
+    time_limit=900,
+    soft_time_limit=840,
 )
 def run_competitor_monitoring_task(competitor_id: str) -> dict:
     """Runs the full snapshot + change detection pipeline for a single competitor.
 
     Workflow
     --------
-    1. SnapshotService crawls homepage + pricing via Firecrawl.
+    1. SnapshotService crawls the chosen pages via Firecrawl.
     2. SHA256 hash is compared against the latest stored snapshot.
     3. If content changed → ChangeDetector diffs previous vs. new via Gemini.
     4. The new CompetitorSnapshot and its ChangeEvent rows are persisted together.
-    5. Returns a summary dict for observability.
+    5. Prices and pictures are saved, then the owner's alerts are queued.
+    6. Returns a summary dict for observability.
     """
     logger.info("run_competitor_monitoring_task received", competitor_id=competitor_id)
     result = asyncio.run(_run_monitoring_pipeline(competitor_id))
@@ -550,9 +557,11 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
             )
             change_detector = ChangeDetector()
 
+            await competitor_repo.mark_checked([competitor_id], datetime.now(timezone.utc))
             capture = await snapshot_service.capture_snapshot(competitor_id)
             if not capture.is_new:
                 logger.info("Monitoring skipped — content unchanged", competitor_id=competitor_id)
+                await _save_extras(session_maker, capture)
                 return {"competitor_id": competitor_id, "skipped": True, "reason": "no_change"}
 
             events = []
@@ -575,6 +584,7 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
                 change_count=len(events),
             )
 
+        await _save_extras(session_maker, capture)
         if events:
             _queue_alerts(snapshot.id)
 
@@ -584,6 +594,40 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
             "change_count": len(events),
             "skipped": False,
         }
+
+
+async def _save_extras(
+    session_maker: async_sessionmaker[AsyncSession], capture: "SnapshotCapture"
+) -> None:
+    """Saves the prices and pictures that belong to a check.
+
+    The check is already stored, so a failure here is logged and nothing more.
+    Also runs when nothing changed, to fill in what failed the last time.
+    """
+    from src.domains.prices.services import PriceReader  # noqa: PLC0415
+    from src.domains.snapshots.pages import pages_of  # noqa: PLC0415
+    from src.domains.snapshots.repositories import SnapshotRepository  # noqa: PLC0415
+    from src.domains.snapshots.services import PictureService  # noqa: PLC0415
+
+    snapshot_id = capture.snapshot.id
+    log = logger.bind(snapshot_id=snapshot_id)
+    try:
+        async with session_maker() as session:
+            snapshot = await SnapshotRepository(session).get_by_id(snapshot_id)
+            page = next((p for p in pages_of(snapshot) if p.kind == "pricing"), None)
+            if page:
+                await PriceReader(PriceReadingRepository(session)).read_if_changed(
+                    snapshot.competitor, page.content, page.url, snapshot_id
+                )
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        log.warning("Prices could not be read", error=str(exc))
+    try:
+        async with session_maker() as session:
+            await PictureService(SnapshotRepository(session)).save_pictures(
+                snapshot_id, capture.picture_urls
+            )
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        log.warning("Pictures could not be saved", error=str(exc))
 
 
 def _queue_alerts(snapshot_id: str) -> None:

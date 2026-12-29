@@ -1,5 +1,7 @@
 """Competitor service layer containing domain business logic and ownership checks."""
 
+import asyncio
+
 from src.domains.competitors.models import Competitor
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.competitors.schemas import (
@@ -8,6 +10,11 @@ from src.domains.competitors.schemas import (
     CompetitorResponse,
     CompetitorUpdate,
 )
+from src.domains.competitors.watching import default_pages
+from src.domains.snapshots.pictures import delete_pictures
+
+#: Fields that null empties. For the others it means "leave as it is".
+CLEARABLE_FIELDS = frozenset({"industry", "country", "description", "watched_pages"})
 
 
 class CompetitorService:
@@ -73,12 +80,31 @@ class CompetitorService:
         """Updates fields on an existing competitor after verifying ownership."""
         competitor = await self.get_competitor(competitor_id, user_id)
 
-        update_data = data.model_dump(exclude_unset=True)
+        update_data = {
+            key: value
+            for key, value in data.model_dump(exclude_unset=True).items()
+            if value is not None or key in CLEARABLE_FIELDS
+        }
         if "website" in update_data and update_data["website"] is not None:
             update_data["website"] = str(update_data["website"])
 
         if update_data.get("is_own_company"):
             await self.repository.clear_own_company(user_id)
+
+        website = update_data.get("website", competitor.website)
+        pages = update_data.get("watched_pages", competitor.watched_pages)
+        if pages:
+            old_site, new_site = competitor.website.rstrip("/"), website.rstrip("/")
+            if "watched_pages" not in update_data and new_site != old_site:
+                # Chosen pages move along when the website gets a new address.
+                pages = [
+                    {**page, "url": new_site + page["url"].removeprefix(old_site)}
+                    if page["url"] == old_site or page["url"].startswith(f"{old_site}/")
+                    else page
+                    for page in pages
+                ]
+            # The defaults are not stored, so they keep following the website.
+            update_data["watched_pages"] = None if pages == default_pages(website) else pages
 
         for key, value in update_data.items():
             setattr(competitor, key, value)
@@ -89,4 +115,5 @@ class CompetitorService:
         """Deletes a competitor profile after verifying ownership."""
         competitor = await self.get_competitor(competitor_id, user_id)
         await self.repository.delete(competitor)
+        await asyncio.to_thread(delete_pictures, competitor_id)
         return True

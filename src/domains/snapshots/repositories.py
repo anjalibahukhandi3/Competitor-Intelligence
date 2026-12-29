@@ -65,6 +65,21 @@ class SnapshotRepository:
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_previous(self, snapshot: CompetitorSnapshot) -> CompetitorSnapshot | None:
+        """Returns the snapshot this one was compared with, or None for a baseline."""
+        stmt = (
+            select(CompetitorSnapshot)
+            .where(
+                CompetitorSnapshot.competitor_id == snapshot.competitor_id,
+                CompetitorSnapshot.created_at < snapshot.created_at,
+            )
+            .order_by(CompetitorSnapshot.created_at.desc())
+            .limit(1)
+        )
+        earlier = (await self.db.execute(stmt)).scalar_one_or_none()
+        # One of another website is not comparable; see SnapshotService.
+        return earlier if earlier and earlier.source_url == snapshot.source_url else None
+
     async def get_by_competitor(
         self, competitor_id: str, limit: int = 50
     ) -> list[CompetitorSnapshot]:

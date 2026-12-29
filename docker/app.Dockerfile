@@ -29,7 +29,7 @@ COPY alembic.ini ./
 RUN uv sync --frozen --no-dev
 
 RUN useradd --create-home --uid 10001 appuser \
-    && mkdir -p /app/storage/reports \
+    && mkdir -p /app/storage/reports /app/storage/screenshots \
     && chown -R appuser:appuser /app /opt/venv
 USER appuser
 

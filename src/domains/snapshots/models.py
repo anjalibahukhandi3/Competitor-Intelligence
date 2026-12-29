@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 import uuid
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
@@ -76,6 +76,13 @@ class CompetitorSnapshot(Base):
         Text,
         nullable=True,
         comment="Competitor website address this snapshot was taken from",
+    )
+
+    # Read and write this through `src.domains.snapshots.pages`.
+    pages: Mapped[list[dict] | None] = mapped_column(
+        JSON(none_as_null=True),
+        nullable=True,
+        comment="Pages of this check with their pictures; see src/domains/snapshots/pages.py",
     )
 
     # Audit Timestamp

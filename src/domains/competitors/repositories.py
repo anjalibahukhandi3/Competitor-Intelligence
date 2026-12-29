@@ -1,6 +1,8 @@
 """Competitor repository layer responsible for database queries and persistence."""
 
-from sqlalchemy import func, select, update
+from datetime import datetime, timedelta
+
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domains.competitors.models import Competitor
@@ -78,11 +80,33 @@ class CompetitorRepository:
         await self.db.delete(competitor)
         await self.db.commit()
 
+    async def get_due_for_check(self, now: datetime) -> list[Competitor]:
+        """Returns active competitors, across all users, whose next check is due.
+
+        The half hour of slack keeps a daily check at the same time of day: the
+        scheduler looks once an hour, and never at exactly the same second.
+        """
+        interval = func.make_interval(0, 0, 0, 0, Competitor.check_every_hours)
+        statement = select(Competitor).where(
+            Competitor.is_active.is_(True),
+            or_(
+                Competitor.last_checked_at.is_(None),
+                Competitor.last_checked_at + interval <= now + timedelta(minutes=30),
+            ),
+        )
+        return list((await self.db.execute(statement)).scalars().all())
+
+    async def mark_checked(self, competitor_ids: list[str], now: datetime) -> None:
+        """Records that a check was queued or started."""
+        await self.db.execute(
+            update(Competitor).where(Competitor.id.in_(competitor_ids)).values(last_checked_at=now)
+        )
+        await self.db.commit()
+
     async def get_all_active(self) -> list[Competitor]:
         """Returns all competitors with is_active=True, across all users.
 
-        Used by the monitoring scheduler to determine which competitors need
-        to be crawled in the current Celery Beat cycle.
+        Used by the weekly report job.
         """
         statement = (
             select(Competitor)

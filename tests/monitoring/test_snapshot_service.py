@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.ai.exceptions import AIConfigurationException, FirecrawlException, PageNotFoundException
+from src.domains.competitors.watching import default_pages
 from src.domains.snapshots.services import SnapshotService
 
 
@@ -38,6 +39,7 @@ def _make_fake_competitor(competitor_id: str = COMPETITOR_ID) -> MagicMock:
     c = MagicMock()
     c.id = competitor_id
     c.website = "https://acmecorp.example.com"
+    c.pages_to_watch = default_pages(c.website)
     c.user_id = "user-test-001"
     return c
 
@@ -55,6 +57,7 @@ def _make_fake_snapshot(
     s.homepage_content = homepage
     s.pricing_content = pricing
     s.source_url = "https://acmecorp.example.com"
+    s.pages = None
     s.created_at = datetime(2026, 7, 30, 2, 0, 0, tzinfo=timezone.utc)
     return s
 

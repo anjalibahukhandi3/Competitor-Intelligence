@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 import uuid
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
+from src.domains.competitors.watching import DEFAULT_CHECK_HOURS, PageToWatch, default_pages
 
 if TYPE_CHECKING:
     from src.domains.reports.models import Report
@@ -107,6 +108,31 @@ class Competitor(Base):
     )
 
     # ------------------------------------------------------------------
+    # What to check and when
+    # ------------------------------------------------------------------
+    watched_pages: Mapped[list[PageToWatch] | None] = mapped_column(
+        JSON(none_as_null=True),
+        nullable=True,
+        default=None,
+        comment="Pages to check as [{url, label, kind}]; empty means homepage and /pricing",
+    )
+
+    check_every_hours: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=DEFAULT_CHECK_HOURS,
+        server_default="24",
+        comment="Hours between automatic checks",
+    )
+
+    last_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        comment="When the latest check was queued or started",
+    )
+
+    # ------------------------------------------------------------------
     # Audit Timestamp
     # ------------------------------------------------------------------
     created_at: Mapped[datetime] = mapped_column(
@@ -129,6 +155,11 @@ class Competitor(Base):
         lazy="select",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def pages_to_watch(self) -> list[PageToWatch]:
+        """The chosen pages, or the homepage and pricing page by default."""
+        return self.watched_pages or default_pages(self.website)
 
     def __repr__(self) -> str:
         return f"<Competitor id={self.id!r} company={self.company_name!r} user_id={self.user_id!r}>"

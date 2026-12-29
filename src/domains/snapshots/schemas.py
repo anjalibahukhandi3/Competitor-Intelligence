@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # ---------------------------------------------------------------------------
 # Change categories
@@ -28,6 +28,42 @@ ImpactLevel = Literal["High", "Medium", "Low"]
 # ---------------------------------------------------------------------------
 
 
+class SnapshotPage(BaseModel):
+    """The text of one page in a snapshot; None when it could not be read."""
+
+    label: str
+    url: str
+    content: str | None
+
+
+class PictureReference(BaseModel):
+    """Where to fetch a picture: GET /snapshots/{snapshot_id}/pages/{page}/picture."""
+
+    snapshot_id: str
+    page: int
+
+
+class ComparedPage(BaseModel):
+    """One page before and after. Areas are [left, top, width, height], from 0 to 1."""
+
+    label: str
+    url: str
+    changed: bool
+    before: PictureReference | None
+    after: PictureReference | None
+    before_areas: list[list[float]]
+    after_areas: list[list[float]]
+
+
+class SnapshotComparison(BaseModel):
+    """A check next to the one before it. Without an earlier one, nothing is "before"."""
+
+    snapshot_id: str
+    taken_at: datetime
+    compared_with: datetime | None
+    pages: list[ComparedPage]
+
+
 class SnapshotResponse(BaseModel):
     """Serialised view of a CompetitorSnapshot ORM row."""
 
@@ -38,7 +74,14 @@ class SnapshotResponse(BaseModel):
     content_hash: str
     homepage_content: str | None = None
     pricing_content: str | None = None
+    pages: list[SnapshotPage] = Field(default_factory=list)
     created_at: datetime
+
+    @field_validator("pages", mode="before")
+    @classmethod
+    def ignore_stored_form(cls, value: object) -> object:
+        """The stored list lacks some texts; the service fills this in."""
+        return [] if value is None or any(isinstance(page, dict) for page in value) else value
 
 
 # ---------------------------------------------------------------------------

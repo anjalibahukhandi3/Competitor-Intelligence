@@ -39,6 +39,7 @@ from src.ai.schemas import (
     ReportGenerationAgentInput,
     ResearchAgentInput,
 )
+from src.domains.competitors.watching import pricing_url
 from src.domains.reports.repositories import ReportRepository
 from src.exceptions import AIExecutionException
 
@@ -131,7 +132,9 @@ class IntelligenceOrchestrator:
 
         research_input = ResearchAgentInput(**base_kwargs)
         news_input = NewsAgentInput(**base_kwargs, days_back=30)
-        pricing_input = PricingAgentInput(**base_kwargs)
+        pricing_input = PricingAgentInput(
+            **base_kwargs, pricing_url=pricing_url(competitor.pages_to_watch, str(competitor.website))
+        )
         hiring_input = HiringAgentInput(**base_kwargs, max_postings=20)
 
         # ----------------------------------------------------------------

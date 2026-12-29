@@ -119,7 +119,7 @@ class NewsAgentInput(AgentInput):
 
 class PricingAgentInput(AgentInput):
     """Input for the PricingAgent — pricing page extraction."""
-    pass
+    pricing_url: str | None = Field(default=None, description="Pricing page; None means /pricing")
 
 
 class HiringAgentInput(AgentInput):
