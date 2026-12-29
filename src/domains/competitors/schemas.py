@@ -22,6 +22,9 @@ class CompetitorCreate(BaseModel):
     description: str | None = Field(
         default=None, description="Brief description or notes (optional)"
     )
+    is_own_company: bool = Field(
+        default=False, description="True when this is the user's own company"
+    )
 
 
 class CompetitorUpdate(BaseModel):
@@ -45,6 +48,9 @@ class CompetitorUpdate(BaseModel):
     is_active: bool | None = Field(
         default=None, description="Active status for automated tracking"
     )
+    is_own_company: bool | None = Field(
+        default=None, description="True marks this as the user's own company"
+    )
 
 
 class CompetitorResponse(BaseModel):
@@ -58,6 +64,7 @@ class CompetitorResponse(BaseModel):
     country: str | None = None
     description: str | None = None
     is_active: bool
+    is_own_company: bool = False
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

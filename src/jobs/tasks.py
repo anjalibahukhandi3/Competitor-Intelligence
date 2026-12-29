@@ -66,9 +66,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.ai.exceptions import FirecrawlException, GeminiException, TavilyException
 from src.ai.orchestrator import IntelligenceOrchestrator
+from src.ai.schemas import PricingAgentOutput
 from src.core.pdf.generator import PDFReportGenerator
 from src.core.utils.email import EmailConfigurationException, send_intelligence_report_email
 from src.database import create_task_engine
+from src.domains.prices.models import PriceReading
+from src.domains.prices.repositories import PriceReadingRepository
 from src.domains.reports.models import (
     REPORT_EMAIL_STATUS_FAILED,
     REPORT_EMAIL_STATUS_SENT,
@@ -220,6 +223,23 @@ async def _load_recent_change_events(
     return events
 
 
+async def _record_report_prices(
+    session: AsyncSession, report_id: str, pricing: PricingAgentOutput
+) -> None:
+    """Adds the prices a report collected to the competitor's price history."""
+    report = await ReportRepository(session).get_by_id(report_id)
+    if report is None:
+        return
+    await PriceReadingRepository(session).create(
+        PriceReading(
+            id=str(uuid.uuid4()),
+            competitor_id=report.competitor_id,
+            source_url=next(iter(pricing.source_urls), None),
+            tiers=[tier.model_dump(mode="json") for tier in pricing.tiers],
+        )
+    )
+
+
 async def _run_pipeline(report_id: str) -> None:
     """Orchestrates the full report generation pipeline as async steps.
 
@@ -252,7 +272,9 @@ async def _run_pipeline(report_id: str) -> None:
                     report_id=report_id,
                     repository=repository,
                 )
-                await orchestrator.run_pipeline()
+                result = await orchestrator.run_pipeline()
+                if result.pricing and result.pricing.tiers:
+                    await _record_report_prices(session, report_id, result.pricing)
             log.info("swot_generation_completed", report_id=report_id)
             log.info("report_generation_completed", report_id=report_id)
 

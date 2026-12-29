@@ -8,7 +8,8 @@ async ORM and returns plain ORM entities (or None / int).
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.domains.reports.models import Report
+from src.domains.competitors.models import Competitor
+from src.domains.reports.models import REPORT_STATUS_COMPLETED, Report
 
 
 class ReportRepository:
@@ -58,6 +59,18 @@ class ReportRepository:
         )
         result = await self.db.execute(statement)
         return list(result.scalars().all())
+
+    async def get_latest_completed_by_user(self, user_id: str) -> dict[str, Report]:
+        """Returns each competitor's newest finished report, by competitor ID."""
+        statement = (
+            select(Report)
+            .join(Competitor, Competitor.id == Report.competitor_id)
+            .where(Competitor.user_id == user_id, Report.status == REPORT_STATUS_COMPLETED)
+            .distinct(Report.competitor_id)
+            .order_by(Report.competitor_id, Report.created_at.desc())
+        )
+        result = await self.db.execute(statement)
+        return {report.competitor_id: report for report in result.scalars().all()}
 
     async def count_by_competitor(self, competitor_id: str) -> int:
         """Returns the total number of reports for a competitor.

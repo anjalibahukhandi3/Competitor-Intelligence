@@ -30,7 +30,10 @@ class CompetitorService:
             industry=data.industry,
             country=data.country,
             description=data.description,
+            is_own_company=data.is_own_company,
         )
+        if data.is_own_company:
+            await self.repository.clear_own_company(user_id)
         return await self.repository.create(competitor)
 
     async def get_competitor(self, competitor_id: str, user_id: str) -> Competitor:
@@ -73,6 +76,9 @@ class CompetitorService:
         update_data = data.model_dump(exclude_unset=True)
         if "website" in update_data and update_data["website"] is not None:
             update_data["website"] = str(update_data["website"])
+
+        if update_data.get("is_own_company"):
+            await self.repository.clear_own_company(user_id)
 
         for key, value in update_data.items():
             setattr(competitor, key, value)

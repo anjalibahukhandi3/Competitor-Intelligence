@@ -5,7 +5,9 @@ No business logic. No HTTP exceptions. Pure async SQLAlchemy 2.0 ORM operations.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domains.snapshots.models import ChangeEvent, CompetitorSnapshot
@@ -127,6 +129,18 @@ class ChangeEventRepository:
         stmt = stmt.order_by(ChangeEvent.created_at.desc()).limit(limit)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
+
+    async def count_by_competitor_since(self, user_id: str, since: datetime) -> dict[str, int]:
+        """Counts the user's changes since a moment, by competitor ID."""
+        from src.domains.competitors.models import Competitor
+
+        stmt = (
+            select(ChangeEvent.competitor_id, func.count())
+            .join(Competitor, Competitor.id == ChangeEvent.competitor_id)
+            .where(Competitor.user_id == user_id, ChangeEvent.created_at >= since)
+            .group_by(ChangeEvent.competitor_id)
+        )
+        return dict((await self.db.execute(stmt)).tuples().all())
 
     async def get_recent_for_user(
         self,

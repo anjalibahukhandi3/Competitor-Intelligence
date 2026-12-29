@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 import uuid
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
@@ -21,6 +21,14 @@ class Competitor(Base):
     """
 
     __tablename__ = "competitors"
+    __table_args__ = (
+        Index(
+            "uq_competitors_own_company",
+            "user_id",
+            unique=True,
+            postgresql_where=text("is_own_company"),
+        ),
+    )
 
     # ------------------------------------------------------------------
     # Primary Key — UUID string generated in Python before INSERT
@@ -88,6 +96,14 @@ class Competitor(Base):
         default=True,
         server_default="true",
         comment="Active flag — setting False disables automated monitoring",
+    )
+
+    is_own_company: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="True for the user's own company, shown first in comparisons",
     )
 
     # ------------------------------------------------------------------

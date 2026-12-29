@@ -1,6 +1,6 @@
 """Competitor repository layer responsible for database queries and persistence."""
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domains.competitors.models import Competitor
@@ -64,6 +64,14 @@ class CompetitorRepository:
         await self.db.commit()
         await self.db.refresh(competitor)
         return competitor
+
+    async def clear_own_company(self, user_id: str) -> None:
+        """Unmarks the user's own company, in the same transaction as the next change."""
+        await self.db.execute(
+            update(Competitor)
+            .where(Competitor.user_id == user_id, Competitor.is_own_company.is_(True))
+            .values(is_own_company=False)
+        )
 
     async def delete(self, competitor: Competitor) -> None:
         """Deletes a competitor entity from the database."""

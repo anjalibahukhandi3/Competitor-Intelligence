@@ -5,7 +5,7 @@ means adding two lines in this file only — the rest of the app is untouched.
 """
 
 from fastapi import APIRouter
-from src.api.v1 import auth, competitors, monitoring, reports, snapshots
+from src.api.v1 import auth, comparison, competitors, monitoring, prices, reports, snapshots
 
 api_router = APIRouter()
 
@@ -14,4 +14,6 @@ api_router.include_router(auth.router)  # prefix="/auth" is set inside auth.py
 api_router.include_router(competitors.router, prefix="/competitors", tags=["Competitors"])
 api_router.include_router(monitoring.router, prefix="/monitoring", tags=["Monitoring Schedules"])
 api_router.include_router(reports.router, prefix="/reports", tags=["Intelligence Reports"])
+api_router.include_router(comparison.router, prefix="/comparison", tags=["Comparison"])
+api_router.include_router(prices.router, prefix="/prices", tags=["Price History"])
 api_router.include_router(snapshots.router, prefix="", tags=["Monitoring"])

@@ -36,15 +36,22 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             pricing_url = input.competitor_url
             scrape_result = await self.firecrawl.scrape(pricing_url)
 
-        markdown_content = scrape_result.get("markdown", "")
+        return await self.extract(
+            input.competitor_name, pricing_url, scrape_result.get("markdown", "")
+        )
 
+    async def extract(
+        self, competitor_name: str, pricing_url: str, markdown_content: str
+    ) -> PricingAgentOutput:
+        """Reads the plans and prices from the text of a pricing page."""
         prompt = (
-            f"Competitor Name: {input.competitor_name}\n"
+            f"Competitor Name: {competitor_name}\n"
             f"Pricing URL: {pricing_url}\n\n"
             f"Scraped Pricing Page Content:\n"
             f"{markdown_content[:120000]}\n\n"
             f"Extract all pricing tiers, prices, billing cycles, key features, and determine "
-            f"whether a free tier or enterprise tier exists, along with overall pricing model."
+            f"whether a free tier or enterprise tier exists, along with overall pricing model. "
+            f"Copy each price exactly as shown, with its currency and period."
         )
 
         system_prompt = (
