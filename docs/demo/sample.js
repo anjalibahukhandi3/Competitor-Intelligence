@@ -1,45 +1,33 @@
-// Browser-only fixtures for the Pages export. No API calls or credentials.
-const ago = hours => new Date(Date.now() - hours * 3600000).toISOString()
-const rows = [
-  ['Orbitdesk', 'Productivity', 'United States', 'A shared workspace for project planning and team updates.', 'Pricing', 'Reduced the annual team plan from $15 to $12 per seat.'],
-  ['Finchflow', 'Automation', 'Canada', 'No-code workflows for customer support teams.', 'Features', 'Added automatic ticket routing for paid accounts.'],
-  ['Northpaper', 'Productivity', 'United Kingdom', 'Collaborative documents and knowledge bases.', 'Homepage', 'Replaced the developer headline with a message for enterprise teams.'],
-  ['Pixeltrail', 'Analytics', 'India', 'Product usage analytics for mobile apps.', 'Features', 'Launched a retention dashboard for mobile teams.'],
-  ['Relaynest', 'Automation', 'Germany', 'Connects sales tools and automates handoffs.', 'Pricing', 'Introduced a free plan for up to three users.'],
-  ['Cedarview', 'Analytics', 'Australia', 'Reporting and forecasting for small businesses.', 'Documentation', 'Published a guide to exporting monthly forecasts.']
-]
-let companies = rows.map(([company_name, industry, country, description], i) => ({
-  id: String(i+1), company_name, industry, country, description, is_active: true,
-  website: 'https://' + company_name.toLowerCase() + '.example', created_at: ago(72 + i*35)
-}))
-let changes = []
-let reports = []
+// Seeded examples are generated alongside their PDFs. All edits stay in this tab.
+import examples from './examples.json'
+
+let companies = examples.map(x => x.company)
+let changes = examples.map(x => x.change)
+let reports = examples.map(x => x.report)
 const result = data => ({data})
 const list = (items, limit) => result({items:items.slice(0, limit), total:items.length})
-function scan(company, i = -1) {
-  const detected_at = ago(i < 0 ? 0 : 1+i*4)
-  const [, , , , category, description] = rows[i] || [,,,, 'Homepage', 'Sample scan found a new product headline.']
-  changes.unshift({id:crypto.randomUUID(), competitor_id:company.id, detected_at,
-    created_at:detected_at, timestamp:detected_at, category, description, title:category,
-    impact_score:['High','Medium','Low'][Math.abs(i)%3], summary:company.company_name + ' — ' + description, event_type:'change', event_id:crypto.randomUUID()})
+const now = () => new Date().toISOString()
+
+function scan(company) {
+  changes.unshift({id:crypto.randomUUID(), competitor_id:company.id, created_at:now(),
+    category:'Homepage', impact_score:'Unknown', summary:company.company_name+' — Sample homepage update.'})
 }
-function report(competitor_id, hours = 0) {
+
+function report(competitor_id) {
+  const company = companies.find(c => c.id === competitor_id)
   const last = changes.find(c => c.competitor_id === competitor_id)
-  const item = {id:crypto.randomUUID(), competitor_id, created_at:ago(hours), status:'completed',
-    summary:last?.summary || 'Sample report. Run a simulated scan to see an update.',
-    market_position:'Sample analysis for '+companies.find(c=>c.id===competitor_id)?.company_name,
-    opportunities:'Compare the new offering with your customers’ most frequent requests.',
-    threats:'Review recent changes with the product team before your next sales briefing.'}
+  const item = {id:crypto.randomUUID(), competitor_id, competitor_name:company.company_name,
+    created_at:now(), status:'completed', downloadable:false,
+    summary:last?.summary || 'No sample changes yet. Try a simulated scan.',
+    market_position:company.description, opportunities:'Inspect the sample snapshot from the monitoring timeline.'}
   reports.unshift(item)
   return result(item)
 }
-companies.forEach((c,i) => {scan(c,i); report(c.id,i*4)})
-changes.reverse()
 export const competitorsApi = {
-  getAll:async () => list(companies),
+  getAll:async (page=1,size=20) => list(companies,size),
   getById:async id => result(companies.find(c => c.id === id)),
   create:async data => {
-    const c = {...data, id:crypto.randomUUID(), created_at:ago(0)}
+    const c = {...data, id:crypto.randomUUID(), created_at:now()}
     companies.unshift(c)
     return result(c)
   },
@@ -52,16 +40,33 @@ export const competitorsApi = {
   }
 }
 export const reportsApi = {
-  listForCompetitor:async (id,page,size) => list(reports.filter(r => r.competitor_id === id),size),
+  list:async (id,page=1,size=20) => {
+    const items = reports.filter(r => !id || r.competitor_id === id)
+    return result({items:items.slice((page-1)*size,page*size), total:items.length})
+  },
+  download:async id => {
+    if (!examples.some(x=>x.report.id===id)) throw new Error('No example PDF')
+    const response = await fetch('/Competitor-Intelligence/examples/report_' + id + '.pdf')
+    if (!response.ok) throw new Error('Example unavailable')
+    return result(await response.blob())
+  },
   getById:async id => result(reports.find(r => r.id === id)),
   triggerReport:async id => report(id)
 }
 export const monitoringApi = {
   getChanges:async (limit,category,impact) => list(changes.filter(c =>
     (!category || category === c.category) && (!impact || impact === c.impact_score)),limit),
-  getTimeline:async id => list(changes.filter(c => c.competitor_id === id)),
+  getTimeline:async id => list(changes.filter(c => c.competitor_id === id).map(c => ({
+    event_type:'snapshot',event_id:c.id,created_at:c.created_at,title:c.category,description:c.summary
+  }))),
+  getSnapshot:async id => {
+    const c = changes.find(x => x.id === id)
+    const company = companies.find(x => x.id === c.competitor_id)
+    return result({id, created_at:c.created_at,homepage_content:company.description+'\n'+c.summary,
+      pricing_content:c.category==='Pricing' ? c.summary : null})
+  },
   runMonitoring:async ids => {
-    const targets = companies.filter(c => !ids || ids.includes(c.id))
+    const targets = companies.filter(c => ids?.length ? ids.includes(c.id) : c.is_active)
     targets.forEach(c => scan(c))
     return result({enqueued:targets.length})
   },

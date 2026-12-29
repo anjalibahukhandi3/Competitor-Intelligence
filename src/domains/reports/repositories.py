@@ -8,6 +8,8 @@ async ORM and returns plain ORM entities (or None / int).
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.domains.competitors.models import Competitor
+from src.domains.reports.schemas import ReportIndexItem
 from src.domains.reports.models import Report, REPORT_STATUS_COMPLETED
 
 
@@ -119,3 +121,23 @@ class ReportRepository:
         """Permanently removes a Report row from the database."""
         await self.db.delete(report)
         await self.db.commit()
+
+    async def list_for_owner(
+        self, user_id: str, competitor_id: str | None, page: int, size: int
+    ) -> tuple[list[ReportIndexItem], int]:
+        """Project only the fields used by report cards, scoped to the current owner."""
+        filters = [Competitor.user_id == user_id]
+        if competitor_id:
+            filters.append(Competitor.id == competitor_id)
+        stmt = (
+            select(Report.id, Report.competitor_id, Competitor.company_name.label("competitor_name"),
+                   Report.status, Report.summary, Report.created_at,
+                   Report.pdf_path.is_not(None).label("downloadable"))
+            .join(Competitor, Report.competitor_id == Competitor.id)
+            .where(*filters)
+        )
+        total = await self.db.scalar(select(func.count()).select_from(stmt.subquery()))
+        rows = await self.db.execute(
+            stmt.order_by(Report.created_at.desc(), Report.id.desc()).offset((page-1)*size).limit(size)
+        )
+        return [ReportIndexItem.model_validate(row) for row in rows.mappings()], total or 0

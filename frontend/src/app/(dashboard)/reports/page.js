@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import {
   FileText,
@@ -21,6 +21,7 @@ import ErrorComponent from '@/components/ui/ErrorComponent'
 import ReportTriggerModal from '@/components/reports/ReportTriggerModal'
 import ReportViewModal from '@/components/reports/ReportViewModal'
 import { competitorsApi, reportsApi } from '@/services/api'
+import { downloadReport } from '@/services/download'
 import toast from 'react-hot-toast'
 
 export default function ReportsPage() {
@@ -36,96 +37,47 @@ export default function ReportsPage() {
   const [viewingCompetitorName, setViewingCompetitorName] = useState('Competitor')
   const [downloadingId, setDownloadingId] = useState(null)
 
-  // 1. Fetch competitors
-  const fetchCompetitors = useCallback(async () => {
-    try {
-      const res = await competitorsApi.getAll(1, 100)
-      const items = res.data?.items || (Array.isArray(res.data) ? res.data : [])
-      if (items.length) setCompetitors(items)
-      return items
-    } catch (err) {
-      console.error('Error fetching competitors:', err)
-      return []
-    }
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const pageSize = 12
+  const fetchReports = () => setRevision(n => n + 1)
+
+  useEffect(() => {
+    competitorsApi.getAll(1, 100).then(({ data }) => setCompetitors(data.items))
+      .catch(() => toast.error('Could not load the company filter'))
   }, [])
 
-  // 2. Fetch reports for selected competitor or all competitors
-  const fetchReports = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      let comps = competitors
-      if (comps.length === 0) {
-        comps = await fetchCompetitors()
-      }
-
-      if (comps.length === 0) {
-        setReports([])
-        setLoading(false)
-        return
-      }
-
-      let targetComps = comps
-      if (selectedCompetitorId !== 'all') {
-        targetComps = comps.filter((c) => c.id === selectedCompetitorId)
-      }
-
-      const allReports = []
-      for (const comp of targetComps) {
-        try {
-          const res = await reportsApi.listForCompetitor(comp.id, 1, 20)
-          const items = res.data?.items || (Array.isArray(res.data) ? res.data : [])
-          const mapped = items.map((r) => ({
-            ...r,
-            competitor_name: comp.company_name,
-            competitor_website: comp.website,
-          }))
-          allReports.push(...mapped)
-        } catch (err) {
-          console.error(`Failed loading reports for ${comp.company_name}:`, err)
+  useEffect(() => {
+    let ignore = false
+    let timer
+    async function load() {
+      try {
+        const filter = selectedCompetitorId === 'all' ? undefined : selectedCompetitorId
+        const {data} = await reportsApi.list(filter, page, pageSize)
+        if (ignore) return
+        setReports(data.items)
+        setTotal(data.total)
+        setError(null)
+        if (data.items.some(r => ['pending','processing'].includes(r.status))) {
+          timer = setTimeout(load, 10000)
         }
+      } catch {
+        if (!ignore) setError('Could not load reports. Please try again.')
+      } finally {
+        if (!ignore) setLoading(false)
       }
-
-      // Sort newest first
-      allReports.sort(
-        (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
-      )
-      setReports(allReports)
-    } catch (err) {
-      console.error('Error listing reports:', err)
-      setError('Failed to fetch intelligence reports. Please try again.')
-    } finally {
-      setLoading(false)
     }
-  }, [competitors, selectedCompetitorId, fetchCompetitors])
-
-  useEffect(() => {
-    fetchReports()
-  }, [fetchReports])
-
-  useEffect(() => {
-    if (!reports.some(r => ['pending','processing'].includes(r.status))) return
-    const timer = setTimeout(fetchReports, 10000)
-    return () => clearTimeout(timer)
-  }, [reports, fetchReports])
+    setLoading(true)
+    load()
+    return () => { ignore = true; clearTimeout(timer) }
+  }, [page, selectedCompetitorId, revision])
 
   const handleDownload = async (reportId, compName) => {
     setDownloadingId(reportId)
     try {
-      const response = await reportsApi.download(reportId)
-      const blob = new Blob([response.data], { type: 'application/pdf' })
-      const url = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.setAttribute(
-        'download',
-        `${compName.replace(/\s+/g, '_')}_report_${reportId}.pdf`
-      )
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.URL.revokeObjectURL(url)
-      toast.success('Report PDF downloaded successfully!')
+      await downloadReport(reportId, compName)
+      toast.success('PDF download started')
     } catch (err) {
       console.error('Download failed:', err)
       toast.error(
@@ -181,8 +133,8 @@ export default function ReportsPage() {
           <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-3">
             Reports
             {!loading && (
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400 border border-purple-200/50">
-                {reports.length} Reports
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-50 text-slate-600 dark:bg-slate-900/30 dark:text-slate-400 border border-slate-200/50">
+                {total} total
               </span>
             )}
           </h1>
@@ -224,7 +176,8 @@ export default function ReportsPage() {
             </span>
             <select
               value={selectedCompetitorId}
-              onChange={(e) => setSelectedCompetitorId(e.target.value)}
+              aria-label="Filter reports by competitor"
+              onChange={(e) => {setPage(1); setSelectedCompetitorId(e.target.value)}}
               className="input-field py-1.5 px-3 text-sm bg-gray-50 dark:bg-gray-700/50 border-gray-200 dark:border-gray-600 rounded-lg"
             >
               <option value="all">All Competitors ({competitors.length})</option>
@@ -278,7 +231,7 @@ export default function ReportsPage() {
               <div>
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
+                    <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-slate-900/30 text-slate-600 dark:text-slate-400 flex items-center justify-center font-bold">
                       <FileText className="w-5 h-5" />
                     </div>
                     <div>
@@ -294,9 +247,9 @@ export default function ReportsPage() {
                   {renderStatusBadge(report.status)}
                 </div>
 
-                {report.executive_summary && (
+                {report.summary && (
                   <p className="text-xs text-gray-600 dark:text-gray-300 line-clamp-2 mb-4 leading-relaxed bg-gray-50 dark:bg-gray-700/30 p-2.5 rounded-lg border border-gray-100 dark:border-gray-700">
-                    {report.executive_summary}
+                    {report.summary}
                   </p>
                 )}
               </div>
@@ -319,7 +272,7 @@ export default function ReportsPage() {
                     View
                   </Button>
 
-                  {report.status === 'completed' && (
+                  {report.status === 'completed' && report.downloadable !== false && (
                     <Button
                       variant="primary"
                       size="sm"
@@ -339,11 +292,19 @@ export default function ReportsPage() {
         </div>
       )}
 
+      {total > pageSize && (
+        <nav aria-label="Report pages" className="flex items-center justify-between gap-2">
+          <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(page-1)}>Previous</Button>
+          <span className="text-sm">Page {page} of {Math.ceil(total/pageSize)}</span>
+          <Button variant="outline" size="sm" disabled={page * pageSize >= total} onClick={() => setPage(page+1)}>Next</Button>
+        </nav>
+      )}
+
       {/* Report Trigger Modal */}
       <ReportTriggerModal
         isOpen={isTriggerModalOpen}
         onClose={() => setIsTriggerModalOpen(false)}
-        onSuccess={fetchReports}
+        onSuccess={() => { setPage(1); setSelectedCompetitorId('all'); fetchReports() }}
       />
 
       {/* Report Detail Modal */}

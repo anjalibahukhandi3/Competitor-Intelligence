@@ -16,20 +16,24 @@ export default function SnapshotViewModal({ isOpen, onClose, snapshotId }) {
   useEffect(() => {
     if (!isOpen || !snapshotId) return
 
+    let ignore = false
+    setSnapshot(null)
+    setActiveTab("homepage")
     const fetchSnapshot = async () => {
       setLoading(true)
       try {
         const res = await monitoringApi.getSnapshot(snapshotId)
-        setSnapshot(res.data)
+        if (!ignore) setSnapshot(res.data)
       } catch (err) {
         console.error('Failed to load snapshot:', err)
         toast.error('Failed to load website snapshot')
       } finally {
-        setLoading(false)
+        if (!ignore) setLoading(false)
       }
     }
 
     fetchSnapshot()
+    return () => { ignore = true }
   }, [isOpen, snapshotId])
 
   if (!isOpen) return null

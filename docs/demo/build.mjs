@@ -1,3 +1,4 @@
+import { examples } from './fixtures.mjs'
 import { cpSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -34,9 +35,10 @@ edit('src/app/page.js', s => s.replaceAll('/auth/register', '/dashboard')
   .replace('Create your workspace', 'Explore sample data'))
 edit('src/components/layout/DashboardLayout.js', s => s.replace('<main className="p-6">',
   '<main className="p-6"><p className="mb-4 text-sm font-medium text-teal-700 dark:text-teal-300">Demo · Sample data only. Scans and reports are simulated. Reload to reset.</p>'))
-for (const file of ['app/(dashboard)/reports/page.js', 'components/dashboard/RecentReports.js', 'components/reports/ReportViewModal.js']) {
-  edit('src/' + file, s => s.replace("report.status === 'completed' && (", "false && ("))
-}
+writeFileSync('src/services/examples.json', JSON.stringify(examples))
+const root = fileURLToPath(new URL('../../', import.meta.url))
+execFileSync('uv', ['run','--frozen','--no-sync','python','-m','docs.demo.render', stage],
+  {cwd:root,stdio:'inherit'})
 execFileSync(process.execPath, ['../node_modules/next/dist/bin/next', 'build'], {stdio:'inherit'})
 writeFileSync('out/.nojekyll', '')
 console.log(stage + '/out')

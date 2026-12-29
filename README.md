@@ -2,9 +2,17 @@
 
 Track changes to competitors’ homepages and pricing pages, review what changed, and turn the findings into downloadable reports.
 
+[![Quality checks](https://github.com/anjalibahukhandi3/Competitor-Intelligence/actions/workflows/lint-test.yml/badge.svg?branch=main)](https://github.com/anjalibahukhandi3/Competitor-Intelligence/actions/workflows/lint-test.yml)
+
 **[Open the live demo](https://anjalibahukhandi3.github.io/Competitor-Intelligence/)** · [Sample PDF](docs/sample-report.pdf) · [Screenshots](#screenshots) · [Run locally](#local-development)
 
-The demo uses six fictional companies. Open **Monitoring** and filter by **Pricing** to see which companies changed their plans. Scans and reports are simulated in your browser. Reload to reset your changes. Real scans and PDF downloads require the backend.
+## Try the demo
+
+1. Open [Monitoring](https://anjalibahukhandi3.github.io/Competitor-Intelligence/monitoring/) and filter by **Pricing**. Orbitdesk lowered its price and Relaynest introduced a free plan.
+2. Choose **Competitor Timeline** and inspect a sample snapshot.
+3. Open [Reports](https://anjalibahukhandi3.github.io/Competitor-Intelligence/reports/) and select **View** or **PDF**. The six included reports use the same PDF renderer as the backend.
+
+The demo runs in your browser with fictional companies. New scans and reports are simulated, and reloading resets edits. Only the six prebuilt examples have downloadable PDFs. The full application requires the backend and provider credentials.
 
 ## Screenshots
 
@@ -15,6 +23,10 @@ The demo uses six fictional companies. Open **Monitoring** and filter by **Prici
 ### Monitoring
 
 ![Monitoring feed with category and impact filters for competitor updates](docs/screenshots/monitoring.png)
+
+### Reports
+
+[![Six reports with summaries, status and PDF downloads](docs/screenshots/reports.png)](https://anjalibahukhandi3.github.io/Competitor-Intelligence/reports/)
 
 <details>
 <summary>View the homepage and competitor directory</summary>
@@ -43,6 +55,18 @@ The worker saves structured research, pricing tiers, news, hiring, SWOT and reco
 Firecrawl requests fresh Markdown for the homepage and pricing page. If pricing fails, the pricing agent checks the homepage and records that fallback. A failed scrape of both pages cannot create a new snapshot. A partial monitoring scan keeps the last known content for the unavailable page. The research and pricing prompts each use up to 120,000 characters per page.
 
 When upgrading an existing installation, replace the retired Gemini model in your environment with a supported structured-output model. The examples use `GEMINI_MODEL=gemini-3.6-flash`. Restart the worker after updating settings. Generate a new report to refresh older PDFs. Missing historical evidence cannot be recovered from an old PDF.
+
+## Repository structure
+
+| Directory | Responsibility |
+| --- | --- |
+| [frontend/src](frontend/src) | Next.js pages, dashboard components and API requests |
+| [src/api](src/api) and [src/domains](src/domains) | FastAPI routes, ownership checks, validation and database access |
+| [src/ai](src/ai) | Website collection, search and structured analysis |
+| [src/jobs](src/jobs) | Celery workers, daily scans and weekly reports |
+| [src/core/pdf](src/core/pdf) | PDF layout and rendering |
+| [migrations](migrations) and [docker](docker) | PostgreSQL schema and deployment templates |
+| [tests](tests) and [docs/demo](docs/demo) | Automated checks and the static demonstration |
 
 ## Local development
 
@@ -88,7 +112,15 @@ The frontend API base is configured in `frontend/.env.local` and should point to
 
 ## Rebuild the GitHub Pages demo
 
-After installing the frontend dependencies, run `node docs/demo/build.mjs` from the repository root. The script copies the frontend into a temporary directory, replaces authentication and API calls with [sample data](docs/demo/sample.js), and prints the static export directory. Publish the contents of that directory, including `.nojekyll`, to the root of the `gh-pages` branch. The export uses the `/Competitor-Intelligence` base path.
+From the repository root, install Python and Node dependencies and build the preview. No API keys or database are required.
+
+```powershell
+uv sync --frozen
+npm.cmd ci --prefix frontend
+node docs/demo/build.mjs
+```
+
+The script copies the frontend into a temporary directory, replaces authentication and API calls with [sample data](docs/demo/sample.js), renders example PDFs from the same fixtures and prints the static export directory. Publish the contents of that directory, including `.nojekyll`, to the root of the `gh-pages` branch. The export uses the `/Competitor-Intelligence` base path.
 
 ## Production deployment template
 
@@ -120,6 +152,6 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-The report integration tests create records and queue jobs. Point `DATABASE_URL` and `REDIS_URL` at isolated test services and run migrations before pytest. GitHub Actions starts PostgreSQL and Redis for these checks on main and develop pushes and pull requests. Release tags build backend, worker, and frontend container images.
+The report integration tests create records and queue jobs. Point `DATABASE_URL` and `REDIS_URL` at isolated test services and run migrations before pytest. GitHub Actions starts PostgreSQL and Redis for these checks on main and develop pushes and pull requests. Set the repository variable `PUBLIC_API_BASE_URL` before tagging a release. Version tags such as `v1.0.0` publish backend, worker and frontend container images to GHCR. Publishing images does not deploy the API.
 
 The repository currently has outstanding Black/isort formatting and mypy errors in legacy Python modules. Those checks are not CI gates until the existing codebase is brought into compliance; see [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for the current release assessment.

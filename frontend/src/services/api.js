@@ -146,8 +146,8 @@ export const reportsApi = {
   triggerReport: (competitorId) =>
     api.post(`/reports/trigger/${competitorId}`),
   getById: (reportId) => api.get(`/reports/${reportId}`),
-  listForCompetitor: (competitorId, page = 1, size = 20) =>
-    api.get(`/reports/${competitorId}/list`, { params: { page, size } }),
+  list: (competitorId, page = 1, size = 20) =>
+    api.get('/reports/', { params: { competitor_id: competitorId, page, size } }),
   download: (reportId) =>
     api.get(`/reports/${reportId}/download`, { responseType: 'blob' }),
 }

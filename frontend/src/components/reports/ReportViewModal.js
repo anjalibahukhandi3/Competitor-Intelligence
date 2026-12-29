@@ -13,6 +13,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { reportsApi } from '@/services/api'
+import { downloadReport } from '@/services/download'
 import toast from 'react-hot-toast'
 
 export default function ReportViewModal({
@@ -28,37 +29,31 @@ export default function ReportViewModal({
   useEffect(() => {
     if (!isOpen || !reportId) return
 
+    let ignore = false
+    setReport(null)
     const fetchReport = async () => {
       setLoading(true)
       try {
         const res = await reportsApi.getById(reportId)
-        setReport(res.data)
+        if (!ignore) setReport(res.data)
       } catch (err) {
         console.error('Failed to load report:', err)
         toast.error('Failed to load report details')
       } finally {
-        setLoading(false)
+        if (!ignore) setLoading(false)
       }
     }
 
     fetchReport()
+    return () => { ignore = true }
   }, [isOpen, reportId])
 
   const handleDownload = async () => {
     if (!reportId) return
     setDownloading(true)
     try {
-      const response = await reportsApi.download(reportId)
-      const blob = new Blob([response.data], { type: 'application/pdf' })
-      const url = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.setAttribute('download', `competitor_report_${reportId}.pdf`)
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.URL.revokeObjectURL(url)
-      toast.success('Report PDF downloaded successfully!')
+      await downloadReport(reportId, competitorName)
+      toast.success('PDF download started')
     } catch (err) {
       console.error('Download failed:', err)
       toast.error(
@@ -136,7 +131,7 @@ export default function ReportViewModal({
             </div>
             <div className="flex items-center space-x-3">
               {renderStatusBadge(report.status)}
-              {report.status === 'completed' && (
+              {report.status === 'completed' && report.downloadable !== false && (
                 <Button
                   variant="primary"
                   size="sm"

@@ -38,6 +38,7 @@ from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.reports.repositories import ReportRepository
 from src.domains.reports.schemas import (
     ReportListResponse,
+    ReportIndex,
     ReportResponse,
     ReportTriggerResponse,
 )
@@ -67,6 +68,18 @@ def _get_service(db: AsyncSession) -> ReportService:
 # ---------------------------------------------------------------------------
 # POST /reports/trigger/{competitor_id}
 # ---------------------------------------------------------------------------
+
+@router.get("/", response_model=ReportIndex)
+async def report_index(
+    competitor_id: str | None = None,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ReportIndex:
+    """Newest reports across the authenticated user's competitors."""
+    return await _get_service(db).index(current_user.id, competitor_id, page, size)
+
 
 @router.post(
     "/trigger/{competitor_id}",

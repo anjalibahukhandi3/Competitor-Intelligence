@@ -22,6 +22,7 @@ from src.domains.reports.models import Report, REPORT_STATUS_PENDING, REPORT_STA
 from src.domains.reports.repositories import ReportRepository
 from src.domains.reports.schemas import (
     ReportListResponse,
+    ReportIndex,
     ReportResponse,
     ReportTriggerResponse,
 )
@@ -166,6 +167,12 @@ class ReportService:
     # ------------------------------------------------------------------
     # list_reports
     # ------------------------------------------------------------------
+
+    async def index(
+        self, user_id: str, competitor_id: str | None, page: int, size: int
+    ) -> ReportIndex:
+        items, total = await self.report_repo.list_for_owner(user_id, competitor_id, page, size)
+        return ReportIndex(items=items, total=total)
 
     async def list_reports(
         self,

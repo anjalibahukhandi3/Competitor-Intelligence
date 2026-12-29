@@ -8,8 +8,9 @@ import { formatDate } from '@/utils/helpers'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
 import SkeletonLoader from '@/components/ui/SkeletonLoader'
-import { competitorsApi, reportsApi } from '@/services/api'
+import { reportsApi } from '@/services/api'
 import ReportViewModal from '@/components/reports/ReportViewModal'
+import { downloadReport } from '@/services/download'
 import toast from 'react-hot-toast'
 
 export default function RecentReports() {
@@ -24,34 +25,8 @@ export default function RecentReports() {
     const fetchRecentReports = async () => {
       setLoading(true)
       try {
-        const compRes = await competitorsApi.getAll(1, 20)
-        const comps = compRes.data?.items || []
-
-        if (comps.length === 0) {
-          setReports([])
-          setLoading(false)
-          return
-        }
-
-        const recent = []
-        for (const comp of comps) {
-          try {
-            const res = await reportsApi.listForCompetitor(comp.id, 1, 5)
-            const items = res.data?.items || []
-            const mapped = items.map((r) => ({
-              ...r,
-              competitor_name: comp.company_name,
-            }))
-            recent.push(...mapped)
-          } catch (err) {
-            console.error(`Error loading reports for ${comp.company_name}`, err)
-          }
-        }
-
-        recent.sort(
-          (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
-        )
-        setReports(recent.slice(0, 4))
+        const {data} = await reportsApi.list(undefined, 1, 4)
+        setReports(data.items)
       } catch (err) {
         console.error('Error in RecentReports:', err)
       } finally {
@@ -65,17 +40,8 @@ export default function RecentReports() {
   const handleDownload = async (reportId, compName) => {
     setDownloadingId(reportId)
     try {
-      const res = await reportsApi.download(reportId)
-      const blob = new Blob([res.data], { type: 'application/pdf' })
-      const url = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.setAttribute('download', `${compName}_report_${reportId}.pdf`)
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.URL.revokeObjectURL(url)
-      toast.success('Report PDF downloaded!')
+      await downloadReport(reportId, compName)
+      toast.success('PDF download started')
     } catch (err) {
       toast.error('Failed to download PDF report')
     } finally {
@@ -184,17 +150,17 @@ export default function RecentReports() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  icon={Eye}
+                  icon={Eye} aria-label="View report"
                   onClick={() => {
                     setViewingReportId(report.id)
                     setViewingCompName(report.competitor_name)
                   }}
                 />
-                {report.status === 'completed' && (
+                {report.status === 'completed' && report.downloadable !== false && (
                   <Button
                     variant="ghost"
                     size="sm"
-                    icon={Download}
+                    icon={Download} aria-label="Download PDF"
                     loading={downloadingId === report.id}
                     onClick={() =>
                       handleDownload(report.id, report.competitor_name)

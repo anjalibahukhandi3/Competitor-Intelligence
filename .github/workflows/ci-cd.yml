@@ -15,6 +15,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Require the public API URL for the frontend image
+        if: ${{ vars.PUBLIC_API_BASE_URL == '' }}
+        run: echo "Set the PUBLIC_API_BASE_URL repository variable before publishing a frontend image" && exit 1
+
+      - name: Normalize image repository
+        run: echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
       - name: Set up QEMU for multi-platform support
         uses: docker/setup-qemu-action@v3
 
@@ -34,7 +41,7 @@ jobs:
           context: .
           file: docker/app.Dockerfile
           push: true
-          tags: ghcr.io/${{ github.repository }}/web:${{ github.ref_name }},ghcr.io/${{ github.repository }}/web:latest
+          tags: ${{ env.IMAGE_REPO }}/web:${{ github.ref_name }},${{ env.IMAGE_REPO }}/web:latest
 
       - name: Build and Push Celery Worker Image
         uses: docker/build-push-action@v5
@@ -42,11 +49,7 @@ jobs:
           context: .
           file: docker/worker.Dockerfile
           push: true
-          tags: ghcr.io/${{ github.repository }}/worker:${{ github.ref_name }},ghcr.io/${{ github.repository }}/worker:latest
-
-      - name: Require the public API URL for the frontend image
-        if: ${{ vars.PUBLIC_API_BASE_URL == '' }}
-        run: echo "Set the PUBLIC_API_BASE_URL repository variable before publishing a frontend image" && exit 1
+          tags: ${{ env.IMAGE_REPO }}/worker:${{ github.ref_name }},${{ env.IMAGE_REPO }}/worker:latest
 
       - name: Build and Push Next.js Frontend Image
         uses: docker/build-push-action@v5
@@ -56,4 +59,4 @@ jobs:
           push: true
           build-args: |
             NEXT_PUBLIC_API_BASE_URL=${{ vars.PUBLIC_API_BASE_URL }}
-          tags: ghcr.io/${{ github.repository }}/frontend:${{ github.ref_name }},ghcr.io/${{ github.repository }}/frontend:latest
+          tags: ${{ env.IMAGE_REPO }}/frontend:${{ github.ref_name }},${{ env.IMAGE_REPO }}/frontend:latest

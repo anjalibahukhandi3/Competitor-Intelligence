@@ -378,3 +378,18 @@ async def test_download_pdf_report_forbidden(async_client: AsyncClient, tmp_path
     )
     assert resp.status_code in (403, 404)
 
+async def test_report_index_pagination_and_ownership(auth_context):
+    client, _, token, competitor = auth_context
+    headers = {"Authorization": f"Bearer {token}"}
+    for _ in range(2):
+        response = await client.post(f"/reports/trigger/{competitor['id']}", headers=headers)
+        assert response.status_code == 202
+    first = (await client.get("/reports/?size=1", headers=headers)).json()
+    second = (await client.get("/reports/?size=1&page=2", headers=headers)).json()
+    assert first["total"] == 2 and len(first["items"]) == 1
+    assert first["items"][0]["competitor_name"] == competitor["company_name"]
+    assert first["items"][0]["id"] != second["items"][0]["id"]
+    _, other = await register_and_login(client)
+    hidden = await client.get("/reports/", params={"competitor_id": competitor["id"]},
+                              headers={"Authorization": f"Bearer {other}"})
+    assert hidden.json() == {"items": [], "total": 0}
