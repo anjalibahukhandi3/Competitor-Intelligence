@@ -34,8 +34,6 @@ Design decisions
     on start-up without requiring manual registration.
 """
 
-from datetime import timedelta
-
 from celery import Celery
 from celery.schedules import crontab
 
@@ -79,14 +77,17 @@ celery_app.conf.update(
             "schedule": crontab(hour=2, minute=0),  # every day at 02:00 UTC
             "options": {"expires": 3600},           # discard if not consumed within 1 h
         },
-        # Weekly intelligence report + email delivery, every 7 days.
+        # Weekly intelligence report + email delivery, every Monday at 03:00 UTC,
+        # an hour after the daily check so that the reports include its changes.
+        # A fixed time matters: an interval starts again from zero whenever the
+        # scheduler loses its state, for example when its container is replaced.
         # Generates a fresh report (agents -> SWOT -> PDF) for every active
         # competitor and emails the PDF to that competitor's owner — reuses
         # the exact same generate_report_task pipeline triggered manually via
         # POST /reports/trigger/{competitor_id}.
         "weekly-report-email-delivery": {
             "task": "tasks.trigger_weekly_report_emails",
-            "schedule": timedelta(days=7),
+            "schedule": crontab(hour=3, minute=0, day_of_week="monday"),
             "options": {"expires": 3600},           # discard if not consumed within 1 h
         },
     },

@@ -453,7 +453,7 @@ async def _enqueue_monitoring_for_all_active_competitors() -> None:
 
 @celery_app.task(name="tasks.trigger_weekly_report_emails")
 def trigger_weekly_report_emails() -> None:
-    """Celery Beat task — runs every 7 days (see `timedelta(days=7)` in celery_app.py).
+    """Celery Beat task — runs every Monday at 03:00 UTC (see celery_app.py).
 
     For every active competitor, creates a fresh pending Report row and
     enqueues `generate_report_task` for it — the exact same pipeline used by
