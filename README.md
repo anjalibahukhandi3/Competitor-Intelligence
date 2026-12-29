@@ -113,10 +113,9 @@ The production template keeps PostgreSQL and Redis private and binds the fronten
 
 ## Checks
 
-Use a dedicated test database and Redis instance. Keep production credentials out of the test environment.
+PostgreSQL and Redis must be running. The tests never use the app's own data: they create a second database on the same server, named after the one in `DATABASE_URL` with `_test` added, and use Redis database 15. Set `TEST_DATABASE_URL` or `TEST_REDIS_URL` to choose others. Keep production credentials out of the test environment.
 
 ```powershell
-uv run alembic upgrade head
 uv run pytest tests/ -q
 Set-Location frontend
 npm.cmd ci
@@ -124,6 +123,6 @@ npm.cmd run lint
 npm.cmd run build
 ```
 
-The report integration tests create records and queue jobs. Point `DATABASE_URL` and `REDIS_URL` at isolated test services and run migrations before pytest. GitHub Actions starts PostgreSQL and Redis for these checks on main and develop pushes and pull requests. Release tags build backend, worker, and frontend container images.
+GitHub Actions starts PostgreSQL and Redis for these checks on main and develop pushes and pull requests. Release tags build backend, worker, and frontend container images.
 
 The repository currently has outstanding Black/isort formatting and mypy errors in legacy Python modules. Those checks are not CI gates until the existing codebase is brought into compliance; see [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for the current release assessment.

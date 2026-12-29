@@ -1,32 +1,51 @@
 """Replaces one user's competitors with demo companies, each with a finished report.
 
-WARNING: this first deletes every competitor and report of ``target_user_id``.
-Run it from the project root against a development database only.
+This first deletes every competitor and report of the account, so it lists them
+and asks before changing anything. Run it from the project root:
+
+    uv run python create_test_data.py you@example.com
 """
 
+import argparse
 import asyncio
+import sys
 import uuid
 from datetime import datetime, timedelta
-from src.database import get_db
+from src.config import settings
+from src.database import async_session_maker
 from src.domains.reports.models import Report, REPORT_STATUS_COMPLETED
 from src.domains.competitors.models import Competitor
 from src.domains.users.models import User
 from src.core.pdf.generator import PDFReportGenerator
 from sqlalchemy import select, delete
 
-async def create_test_data():
-    async for db in get_db():
-        target_user_id = 'ec8fc7a5-46f0-4f68-8ae0-0cdd9e3307fb'
-        result = await db.execute(select(User).where(User.id == target_user_id))
+def confirm_deletion(email: str, competitors: list[Competitor]) -> bool:
+    """Shows what would be lost and waits for the word "delete"."""
+    if not competitors:
+        return True
+    print(f'This permanently deletes {len(competitors)} competitor(s) of {email}, with all their reports:')
+    for comp in competitors:
+        print(f'  - {comp.company_name}')
+    return input('Type "delete" to continue: ').strip().lower() == 'delete'
+
+
+async def create_test_data(email: str):
+    if not settings.is_development:
+        sys.exit(f'Refusing to run: ENV is "{settings.env}", and this script is for development only.')
+
+    async with async_session_maker() as db:
+        result = await db.execute(select(User).where(User.email == email))
         user = result.scalar_one_or_none()
         if not user:
-            print(f'User {target_user_id} not found')
-            return
-        print(f'Found user: {user.email}')
+            sys.exit(f'No account uses {email}. Sign up in the app first.')
+        target_user_id = user.id
 
-        # Delete existing competitors for this user
         existing = await db.execute(select(Competitor).where(Competitor.user_id == target_user_id))
-        for comp in existing.scalars().all():
+        competitors = list(existing.scalars().all())
+        if not confirm_deletion(email, competitors):
+            sys.exit('Nothing was changed.')
+
+        for comp in competitors:
             print(f'Deleting existing: {comp.company_name}')
             await db.execute(delete(Report).where(Report.competitor_id == comp.id))
             await db.delete(comp)
@@ -109,8 +128,9 @@ async def create_test_data():
 
         await db.commit()
         print('All test companies created successfully!')
-        break
 
 
 if __name__ == "__main__":
-    asyncio.run(create_test_data())
+    parser = argparse.ArgumentParser(description='Replace one account\'s competitors with demo companies.')
+    parser.add_argument('email', help='email address of the account to fill')
+    asyncio.run(create_test_data(parser.parse_args().email))

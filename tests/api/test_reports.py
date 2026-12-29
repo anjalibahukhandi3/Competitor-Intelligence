@@ -25,6 +25,8 @@ from httpx import AsyncClient, ASGITransport
 
 from src.main import app
 
+pytestmark = pytest.mark.usefixtures("test_database")
+
 
 # ---------------------------------------------------------------------------
 # Helpers
