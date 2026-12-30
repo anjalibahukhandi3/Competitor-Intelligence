@@ -19,6 +19,10 @@ SOURCES = [("https://a.com/other", PageText("Nothing here")), ("https://a.com/fe
         ("₹1.5 lakh and 2 crore, 3k", {1.5, 150000, 2, 2e7, 3, 3000}),
         ("No processing fee", {0}),
         ("5 credits", {5}),
+        ("₹5 per ₹1,000 deposited", {5, 1000, 0.5}),
+        ("Rs. 2 for every Rs.100", {2, 100}),
+        ("13p per SMS, 50 paise each", {13, 0.13, 50, 0.5}),
+        ("5 pages", {5}),
     ],
 )
 def test_figures_are_read_from_the_quote(quote, figures) -> None:
@@ -69,7 +73,22 @@ def test_zero_fees_and_encoded_characters_are_kept() -> None:
     ],
 )
 def test_real_fee_sentences(quote, values) -> None:
-    assert prove(fee(quote=quote, **values), [("https://a.com", PageText(f"x {quote} y"))])
+    assert prove(fee(quote=quote, **values), [("https://a.com", PageText(f"Processing {quote} y"))])
+
+
+def test_only_up_to_and_from_leave_a_range_open() -> None:
+    quote = "Bounce charge ₹500 or 30% of the overdue EMI (whichever is lower)"
+    page = [("https://a.com", PageText(quote))]
+    kept = prove(fee(name="Bounce charge", quote=quote, minimum=None, maximum=500, low=None, high=30), page)
+    assert (kept.low, kept.high, kept.maximum) == (30, 30, 500)
+
+
+def test_a_repeated_quote_must_stand_near_the_name_of_its_fee() -> None:
+    filler = "Unrelated words. " * 40
+    page = [("https://a.com", PageText(f"Doorstep Banking | No charges |{filler}| Locker rent | Ask us |"))]
+    free = {"charge": "fixed", "low": 0, "high": 0, "minimum": None, "quote": "No charges"}
+    assert prove(fee(name="Doorstep banking fee", **free), page)
+    assert prove(fee(name="Locker rent", **free), page) is None
 
 
 def test_a_pure_percentage_has_no_currency() -> None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 from datetime import datetime, timezone
 
 import structlog
@@ -37,6 +38,18 @@ SYSTEM_PROMPT = (
     "knowledge. List only what the company charges its customers."
 )
 
+_UP_TO = re.compile(r"\b(up\s?to|max|maximum|not exceed\w*|below|less than|within)\b", re.IGNORECASE)
+_FROM = re.compile(r"\b(from|start\w*|onwards?|min|minimum|at least|above|more than)\b", re.IGNORECASE)
+
+
+def _close_range(low: float | None, high: float | None, quote: str) -> tuple[float | None, float | None]:
+    """Leaves one end open only when the page says "up to" or "from"."""
+    if low is None and not _UP_TO.search(quote):
+        return high, high
+    if high is None and not _FROM.search(quote):
+        return low, low
+    return low, high
+
 
 def fee_pages(competitor: Competitor) -> list[PageToWatch]:
     """Returns the watched pages that can list fees."""
@@ -47,7 +60,14 @@ def prove(found: FoundFee, texts: list[tuple[str, PageText]]) -> Fee | None:
     """Returns the fee with its source, or None when the pages do not prove it."""
     # The page the AI names comes first; the others in case it miscounted.
     order = sorted(range(len(texts)), key=lambda index: index != found.page - 1)
-    source = next((texts[i][0] for i in order if texts[i][1].contains(found.quote)), None)
+    source = next(
+        (
+            texts[i][0]
+            for i in order
+            if texts[i][1].contains(found.quote) and texts[i][1].names_near(found.quote, found.name)
+        ),
+        None,
+    )
     if source is None:
         return None
 
@@ -60,6 +80,7 @@ def prove(found: FoundFee, texts: list[tuple[str, PageText]]) -> Fee | None:
         return None
 
     details = found.model_dump(exclude={"page"})
+    details["low"], details["high"] = _close_range(found.low, found.high, found.quote)
     currency = (found.currency or "").strip().upper()
     has_money = found.charge == "fixed" or found.minimum is not None or found.maximum is not None
     details["currency"] = currency if has_money and len(currency) == 3 and currency.isalpha() else None
@@ -197,12 +218,16 @@ class FeeReader:
             f"Company: {company_name}\n\n"
             "List every fee, charge and interest rate a customer of this company can pay.\n"
             "- Make one entry for each combination of product, fee and condition.\n"
-            "- quote must be copied word for word from one place on the page and contain every figure of the entry.\n"
-            "- Write figures as numbers: 2% is 2, and ₹1.5 lakh is 150000.\n"
+            "- quote must be copied word for word from one place on the page and contain every figure of the entry. "
+            "In a table, copy the whole row with its name.\n"
+            "- Write figures as numbers: 2% is 2, ₹1.5 lakh is 150000, 50 paise is 0.5, and ₹5 per ₹1,000 is 0.5 percent.\n"
             "- Keep fees of zero, such as 'Zero joining fee', with low and high 0.\n"
             "- A table of steps for one fee is one entry: low and high are its lowest and highest fee, and the "
             "quote runs from the first step to the last.\n"
-            "- Put steps, limits and rules such as 'whichever is lower' in condition.\n"
+            "- Put steps, limits and rules in condition.\n"
+            "- '₹500 or 30%, whichever is lower' is a percent fee with low and high 30 and maximum 500; "
+            "'whichever is higher' gives minimum 500 instead.\n"
+            "- Leave low empty only for 'up to', and high only for 'from'.\n"
             "- A sentence that adds tax such as GST to fees in general sets tax_extra for every fee it covers.\n"
             "- Leave out examples, credit limits, loan amounts, cashback, and fees of other companies.\n"
             "- If the pages list no fees, return an empty list.\n\n" + "\n\n".join(parts)
