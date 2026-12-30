@@ -45,7 +45,7 @@ export default function HomePage() {
   return (
     <>
       <header className="sticky top-3 z-30 px-3 sm:px-5">
-        <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-4 rounded-sheet bg-paper/95 backdrop-blur-xl pl-5 pr-3 shadow-lg shadow-mark-ink/10 md:gap-10 sm:pl-7">
+        <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-2 sm:gap-4 rounded-sheet bg-paper/95 backdrop-blur-xl pl-4 pr-2 shadow-lg shadow-mark-ink/10 md:gap-10 sm:pl-7 sm:pr-3">
           <Wordmark />
           <nav className="hidden items-center gap-1 whitespace-nowrap md:flex" aria-label="Main">
             {SECTIONS.map(([id, label]) => (
@@ -54,7 +54,7 @@ export default function HomePage() {
           </nav>
           <div className="ml-auto flex items-center gap-1 whitespace-nowrap">
             <ThemeToggle />
-            <Link href="/auth/login" className="press rounded-control px-3 py-2 font-semibold hover:bg-panel sm:px-4">Sign in</Link>
+            <Link href="/auth/login" className="press rounded-control px-2 py-2 font-semibold hover:bg-panel sm:px-4">Sign in</Link>
           </div>
         </div>
       </header>
