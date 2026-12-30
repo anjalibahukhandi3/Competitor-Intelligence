@@ -29,9 +29,10 @@ Design decisions
     24 hours. The canonical source of truth is the `reports` DB table, not
     Celery's result backend.
 
-7.  **`include=["src.jobs.tasks"]`** — Explicitly registers the tasks module
-    so the worker process auto-discovers all `@celery_app.task` decorators
-    on start-up without requiring manual registration.
+7.  **`include=[...]`** — Lists every module with jobs, so that the worker
+    knows them all on start-up. Add new modules here. Job names such as
+    `tasks.read_fees_task` are fixed in the decorators: moving a job must not
+    rename it, or jobs already queued and the schedule below stop working.
 """
 
 from celery import Celery
@@ -44,7 +45,10 @@ celery_app = Celery(
     broker=settings.redis.url,       # redis://localhost:6379/0
     backend=settings.redis.url,      # same Redis DB for result storage
     include=[
-        "src.jobs.tasks",            # Report generation pipeline
+        "src.jobs.alerts",
+        "src.jobs.evidence",
+        "src.jobs.monitoring",
+        "src.jobs.reports",
     ],
 )
 

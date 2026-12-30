@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from src.ai.exceptions import AIConfigurationException, FirecrawlException, PageNotFoundException
 from src.domains.competitors.watching import default_pages
-from src.domains.snapshots.services import SnapshotService
+from src.domains.snapshots.capture import SnapshotService
 
 
 # ---------------------------------------------------------------------------
@@ -81,8 +81,11 @@ class TestSnapshotService:
             competitor_repository=competitor_repo,
             firecrawl_client=firecrawl,
         )
-        service._validate_public_target = AsyncMock()
         return service
+
+    @pytest.fixture(autouse=True)
+    def no_address_lookup(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("src.domains.snapshots.capture.ensure_public_address", AsyncMock())
 
     @pytest.fixture
     def mock_firecrawl(self) -> AsyncMock:

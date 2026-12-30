@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.domains.evidence.quotes import PageText, figures_in
+from src.ai.quotes import PageText, figures_in
 from src.domains.fees.schemas import FoundFee
 from src.domains.fees.services import prove
 

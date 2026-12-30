@@ -8,7 +8,7 @@ from src.ai.clients.gemini import GeminiClient
 from src.ai.exceptions import FirecrawlException
 from src.ai.schemas import PricingAgentInput, PricingAgentOutput
 from src.ai.text import PAGE_TEXT_LIMIT, readable_text, same_page
-from src.domains.evidence.quotes import PageText, figures_in
+from src.ai.quotes import PageText, figures_in
 
 
 class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):

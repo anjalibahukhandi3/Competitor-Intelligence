@@ -58,7 +58,7 @@ async def test_report_fails_when_redis_stops_after_the_check() -> None:
     service = _service()
     with (
         patch("src.jobs.queue.ensure_queue_available"),
-        patch("src.jobs.tasks.generate_report_task.delay", side_effect=ConnectionError),
+        patch("src.jobs.reports.generate_report_task.delay", side_effect=ConnectionError),
         pytest.raises(QueueUnavailableException),
     ):
         await service.trigger_report("user-1", "competitor-1")

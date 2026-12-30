@@ -135,7 +135,7 @@ class ReportService:
         #   but if tasks.py also imported services.py at top-level we'd have
         #   services → tasks → celery_app → (settings) [OK], but future
         #   AI integrations inside tasks may import back into services.
-        from src.jobs.tasks import generate_report_task  # noqa: PLC0415
+        from src.jobs.reports import generate_report_task  # noqa: PLC0415
         try:
             await enqueue(generate_report_task, report.id)
         except QueueUnavailableException:

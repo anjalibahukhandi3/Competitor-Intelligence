@@ -15,10 +15,13 @@ import structlog
 
 from src.ai.clients.firecrawl import FirecrawlClient
 from src.ai.clients.gemini import GeminiClient
+from src.ai.quotes import PageText
 from src.ai.text import PAGE_TEXT_LIMIT, readable_text
+from src.core.public_address import ensure_public_address
 from src.domains.competitors.models import Competitor
 from src.domains.competitors.repositories import CompetitorRepository
-from src.domains.evidence.quotes import PageText
+from src.domains.competitors.schemas import own_company_first
+from src.domains.evidence.start_job import start_job
 from src.domains.promises.app_store import AppAddress, AppStoreClient, Review
 from src.domains.promises.repositories import PromiseCheckRepository
 from src.domains.promises.schemas import (
@@ -31,7 +34,6 @@ from src.domains.promises.schemas import (
     ReviewExcerpt,
     Verdict,
 )
-from src.domains.snapshots.services import SnapshotService
 from src.exceptions import AppException
 
 logger = structlog.get_logger(__name__)
@@ -153,7 +155,7 @@ class PromiseService:
                     "promises": check.promises or [],
                 }
             items.append(CompanyPromises.model_validate(values))
-        items.sort(key=lambda c: (not c.is_own_company, c.company_name.casefold()))
+        items.sort(key=own_company_first)
         return PromisesResponse(items=items, total=len(items))
 
     async def start_check(self, user_id: str, competitor_id: str, app_store_url: str | None) -> None:
@@ -162,8 +164,7 @@ class PromiseService:
         if not competitor or competitor.user_id != user_id:
             raise ValueError("Competitor not found")
 
-        from src.jobs.queue import enqueue, ensure_queue_available  # noqa: PLC0415
-        from src.jobs.tasks import check_promises_task  # noqa: PLC0415
+        from src.jobs.evidence import check_promises_task  # noqa: PLC0415 - the job imports this module
 
         check = await self.promise_repo.get(competitor_id)
         if app_store_url and app_store_url.strip():
@@ -181,13 +182,7 @@ class PromiseService:
         elif not check or not check.app_store_url:
             raise AppException("Add the app's App Store address first.", 409, code="NO_APP_STORE_LINK")
 
-        await ensure_queue_available()
-        if await self.promise_repo.start(competitor_id):
-            try:
-                await enqueue(check_promises_task, competitor_id)
-            except AppException as exc:
-                await self.promise_repo.fail(competitor_id, exc.message)
-                raise
+        await start_job(self.promise_repo, check_promises_task, competitor_id)
 
 
 class PromiseChecker:
@@ -210,7 +205,7 @@ class PromiseChecker:
             raise AppException("Add the app's App Store address first.")
         website = competitor.website.rstrip("/")
         try:
-            await SnapshotService._validate_public_target(website)
+            await ensure_public_address(website)
         except ValueError as exc:
             raise AppException(f"{exc}.") from exc
 

@@ -128,3 +128,7 @@ class CompetitorListResponse(BaseModel):
     page: int
     page_size: int
 
+
+def own_company_first(company) -> tuple[bool, str]:
+    """Sort key for company lists: the user's own company, then the rest by name."""
+    return not company.is_own_company, company.company_name.casefold()

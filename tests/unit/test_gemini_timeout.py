@@ -21,8 +21,7 @@ async def _never_answers(**kwargs):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("structured", [True, False])
-async def test_unanswered_call_ends_at_the_deadline(structured: bool) -> None:
+async def test_unanswered_call_ends_at_the_deadline() -> None:
     client = GeminiClient(api_key="test-key", timeout=0.05)
     call = AsyncMock(side_effect=_never_answers)
 
@@ -30,10 +29,7 @@ async def test_unanswered_call_ends_at_the_deadline(structured: bool) -> None:
         sdk.return_value.aio.models.generate_content = call
         started = time.perf_counter()
         with pytest.raises(GeminiException, match="did not answer within 0.05 seconds"):
-            if structured:
-                await client.generate_structured("prompt", _Answer)
-            else:
-                await client.generate_text("prompt")
+            await client.generate_structured("prompt", _Answer)
 
     assert time.perf_counter() - started < 5
     # Asked once more, so that one slow answer does not cost a report a section.

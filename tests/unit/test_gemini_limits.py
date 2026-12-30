@@ -12,7 +12,8 @@ from src.ai.clients import gemini, pacing
 from src.ai.clients.gemini import GeminiClient
 from src.ai.exceptions import GeminiException, GeminiQuotaException
 from src.config import settings
-from src.jobs.tasks import generate_report_task, run_competitor_monitoring_task
+from src.jobs.monitoring import run_competitor_monitoring_task
+from src.jobs.reports import generate_report_task
 
 
 class _Answer(BaseModel):

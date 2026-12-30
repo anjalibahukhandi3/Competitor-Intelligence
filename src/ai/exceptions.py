@@ -37,7 +37,7 @@ class AIConfigurationException(AIExecutionException):
     Unlike FirecrawlException / TavilyException / GeminiException — which can also
     represent transient network or rate-limit failures worth retrying — this
     exception means retrying will never succeed until a human fixes the
-    configuration. Celery's ``autoretry_for`` list (see ``src/jobs/tasks.py``)
+    configuration. Celery's ``autoretry_for`` list (see ``src/jobs/common.py``)
     deliberately excludes this type so a bad or missing API key fails fast instead
     of burning through multiple 60-second retries.
     """

@@ -31,3 +31,19 @@ def test_weekly_reports_run_on_monday_after_any_restart(started_days_before: flo
 def test_due_checks_are_looked_for_every_hour() -> None:
     schedule = SCHEDULE["competitor-monitoring"]["schedule"]
     assert (schedule.hour, schedule.minute) == (set(range(24)), {0})
+
+
+def test_every_job_keeps_its_name() -> None:
+    """Queued jobs and the schedule find a job by its name, wherever its code lives."""
+    celery_app.loader.import_default_modules()
+
+    assert {name for name in celery_app.tasks if name.startswith("tasks.")} == {
+        "tasks.check_promises_task",
+        "tasks.generate_report_task",
+        "tasks.read_fees_task",
+        "tasks.run_competitor_monitoring_task",
+        "tasks.send_change_alerts_task",
+        "tasks.trigger_monitoring_polling",
+        "tasks.trigger_weekly_report_emails",
+    }
+    assert {entry["task"] for entry in celery_app.conf.beat_schedule.values()} <= set(celery_app.tasks)

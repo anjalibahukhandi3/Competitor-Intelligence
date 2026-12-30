@@ -2,8 +2,8 @@
 non-retryable ``AIConfigurationException`` (not their transient-failure
 exception types) when an API key is missing or still the default placeholder.
 
-This distinction matters for `src/jobs/tasks.py`'s Celery retry policy:
-`RETRYABLE_PIPELINE_EXCEPTIONS` deliberately excludes `AIConfigurationException`
+This distinction matters for `src/jobs/common.py`'s Celery retry policy:
+`RETRYABLE_EXCEPTIONS` deliberately excludes `AIConfigurationException`
 so a bad key fails a report immediately instead of burning three wasted
 60-second retries that could never succeed.
 """
@@ -48,15 +48,6 @@ async def test_tavily_raises_configuration_exception_for_placeholder_key() -> No
     client = TavilyClient(api_key="your_tavily_api_key_here")
     with pytest.raises(AIConfigurationException):
         await client.search("query")
-
-
-@pytest.mark.asyncio
-async def test_gemini_generate_text_raises_configuration_exception_for_placeholder_key() -> (
-    None
-):
-    client = GeminiClient(api_key="your_gemini_api_key_here")
-    with pytest.raises(AIConfigurationException):
-        await client.generate_text("prompt")
 
 
 @pytest.mark.asyncio

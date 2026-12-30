@@ -81,7 +81,7 @@ uv run python create_test_data.py you@example.com
 
 ## Where each feature lives
 
-Every screen in `frontend/src/app` calls the API through `frontend/src/services/api.js`. The API routes are in `src/api/v1`, the rules and database tables in `src/domains`, and the background jobs in `src/jobs/tasks.py`. Table changes are in `migrations/versions`.
+Every screen in `frontend/src/app` calls the API through `frontend/src/services/api.js`. The API routes are in `src/api/v1`, the rules and database tables in `src/domains`, and the background jobs in `src/jobs`, one file for each kind. Table changes are in `migrations/versions`.
 
 | Feature | Screen | API route file | Rules and tables | Background job |
 |---|---|---|---|---|

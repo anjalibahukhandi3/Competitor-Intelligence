@@ -16,14 +16,16 @@ import structlog
 from src.ai.clients.firecrawl import FirecrawlClient
 from src.ai.clients.gemini import GeminiClient
 from src.ai.exceptions import AIConfigurationException
+from src.ai.quotes import PageText, figures_in
 from src.ai.text import PAGE_TEXT_LIMIT, readable_text
+from src.core.public_address import ensure_public_address
 from src.domains.competitors.models import Competitor
 from src.domains.competitors.repositories import CompetitorRepository
+from src.domains.competitors.schemas import own_company_first
 from src.domains.competitors.watching import PageToWatch
-from src.domains.evidence.quotes import PageText, figures_in
+from src.domains.evidence.start_job import start_job
 from src.domains.fees.repositories import FeeReadingRepository
 from src.domains.fees.schemas import CompanyFees, Fee, FeePage, FeesResponse, FoundFee, FoundFees
-from src.domains.snapshots.services import SnapshotService
 from src.exceptions import AIExecutionException, AppException
 
 logger = structlog.get_logger(__name__)
@@ -123,7 +125,7 @@ class FeeService:
                     }
                 )
             items.append(item)
-        items.sort(key=lambda c: (not c.is_own_company, c.company_name.casefold()))
+        items.sort(key=own_company_first)
         return FeesResponse(items=items, total=len(items))
 
     async def start_reading(self, user_id: str, competitor_id: str) -> None:
@@ -136,16 +138,9 @@ class FeeService:
                 "Add the address of a fees, terms or pricing page first.", 409, code="NO_FEE_PAGES"
             )
 
-        from src.jobs.queue import enqueue, ensure_queue_available  # noqa: PLC0415
-        from src.jobs.tasks import read_fees_task  # noqa: PLC0415
+        from src.jobs.evidence import read_fees_task  # noqa: PLC0415 - the job imports this module
 
-        await ensure_queue_available()
-        if await self.fee_repo.start(competitor_id):
-            try:
-                await enqueue(read_fees_task, competitor_id)
-            except AppException as exc:
-                await self.fee_repo.fail(competitor_id, exc.message)
-                raise
+        await start_job(self.fee_repo, read_fees_task, competitor_id)
 
 
 class FeeReader:
@@ -167,7 +162,7 @@ class FeeReader:
         async def fetch(url: str) -> str | None:
             async with slots:
                 try:
-                    await SnapshotService._validate_public_target(url)
+                    await ensure_public_address(url)
                     return readable_text((await self.firecrawl.scrape(url))["markdown"])
                 except AIConfigurationException:
                     raise

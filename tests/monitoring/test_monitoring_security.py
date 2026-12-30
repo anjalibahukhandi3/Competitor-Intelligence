@@ -4,7 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.domains.snapshots.services import MonitoringService, SnapshotService
+from src.core.public_address import ensure_public_address
+from src.domains.snapshots.services import MonitoringService
 
 
 @pytest.mark.asyncio
@@ -12,9 +13,6 @@ async def test_manual_monitoring_rejects_competitors_owned_by_another_user():
     competitors = AsyncMock()
     competitors.get_by_user.return_value = []
     service = MonitoringService(
-        snapshot_repository=AsyncMock(),
-        change_event_repository=AsyncMock(),
-        report_repository=AsyncMock(),
         competitor_repository=competitors,
     )
 
@@ -28,15 +26,12 @@ async def test_manual_monitoring_defaults_to_only_callers_active_competitors():
     competitors = AsyncMock()
     competitors.get_active_by_user.return_value = [competitor]
     service = MonitoringService(
-        snapshot_repository=AsyncMock(),
-        change_event_repository=AsyncMock(),
-        report_repository=AsyncMock(),
         competitor_repository=competitors,
     )
 
     with (
         patch("src.jobs.queue.ensure_queue_available"),
-        patch("src.jobs.tasks.run_competitor_monitoring_task.delay") as enqueue,
+        patch("src.jobs.monitoring.run_competitor_monitoring_task.delay") as enqueue,
     ):
         result = await service.run_monitoring("user-a")
 
@@ -49,16 +44,16 @@ async def test_manual_monitoring_defaults_to_only_callers_active_competitors():
 @pytest.mark.asyncio
 async def test_crawler_rejects_private_ip_destinations():
     with patch(
-        "src.domains.snapshots.services.socket.getaddrinfo",
+        "src.core.public_address.socket.getaddrinfo",
         return_value=[(None, None, None, None, ("127.0.0.1", 443))],
     ):
         with pytest.raises(ValueError, match="public IP"):
-            await SnapshotService._validate_public_target("https://competitor.example")
+            await ensure_public_address("https://competitor.example")
 
 
 @pytest.mark.asyncio
 async def test_crawler_rejects_localhost_without_dns_lookup():
-    with patch("src.domains.snapshots.services.socket.getaddrinfo") as resolver:
+    with patch("src.core.public_address.socket.getaddrinfo") as resolver:
         with pytest.raises(ValueError, match="Local network"):
-            await SnapshotService._validate_public_target("http://localhost:8000")
+            await ensure_public_address("http://localhost:8000")
     resolver.assert_not_called()

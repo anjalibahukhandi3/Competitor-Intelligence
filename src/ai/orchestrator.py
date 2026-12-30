@@ -46,10 +46,13 @@ from src.ai.schemas import (
     PricingAgentInput,
     PricingAgentOutput,
     ReportGenerationAgentInput,
+    ReportGenerationAgentOutput,
     ResearchAgentInput,
     ResearchAgentOutput,
 )
+from src.domains.competitors.models import Competitor
 from src.domains.competitors.watching import pricing_url
+from src.domains.reports.models import Report
 from src.domains.reports.repositories import ReportRepository
 from src.exceptions import AIExecutionException
 
@@ -65,6 +68,11 @@ FINDINGS = {
     "pricing": PricingAgentOutput,
     "hiring": HiringAgentOutput,
 }
+#: The texts of a report, named alike in the AI's answer and in the database.
+REPORT_TEXTS = (
+    "summary", "strengths", "weaknesses", "opportunities", "threats",
+    "pricing_analysis", "feature_analysis", "market_position",
+)
 #: Findings of a report that failed at its last step are used again for this long.
 FINDINGS_LIFETIME = timedelta(hours=24)
 
@@ -123,56 +131,62 @@ class IntelligenceOrchestrator:
         """
         self._log.info("intelligence_orchestrator_started")
 
-        # ----------------------------------------------------------------
-        # Step 1: Load report + competitor
-        # ----------------------------------------------------------------
         report = await self.repository.get_by_id(self.report_id)
         if report is None:
             raise ValueError(f"Report not found: {self.report_id}")
-
         competitor = report.competitor
         if competitor is None:
             raise RuntimeError(
                 f"Report {self.report_id} has no associated competitor — data integrity issue"
             )
-
         self._log.info(
             "Loaded report and competitor",
             competitor_id=competitor.id,
             competitor_name=competitor.company_name,
         )
 
-        # ----------------------------------------------------------------
-        # Step 2: Build agent inputs
-        # ----------------------------------------------------------------
-        base_kwargs = dict(
-            competitor_id=competitor.id,
-            competitor_name=competitor.company_name,
-            competitor_url=str(competitor.website),
+        page = pricing_url(competitor.pages_to_watch, str(competitor.website))
+        findings, missing = await self._collect(competitor, page)
+        output = await self._write_report(report, findings, page)
+
+        # Stated by the application, not left to the model, so it is always there.
+        if missing:
+            output.summary = (
+                f"{output.summary.rstrip()}\n\n"
+                f"Not included in this report: {', '.join(missing)}. "
+                "This information could not be collected."
+            )
+        if findings.pricing is None:
+            output.pricing_analysis = "Pricing information could not be collected for this report."
+
+        await self._store(report, findings, output)
+        self._log.info("Orchestrator pipeline completed successfully")
+        return OrchestratorResult(
+            report_generation=output, **{name: getattr(findings, name) for name in FINDINGS}
         )
 
-        research_input = ResearchAgentInput(**base_kwargs)
-        news_input = NewsAgentInput(**base_kwargs, days_back=30)
-        pricing_input = PricingAgentInput(
-            **base_kwargs, pricing_url=pricing_url(competitor.pages_to_watch, str(competitor.website))
-        )
-        hiring_input = HiringAgentInput(**base_kwargs, max_postings=20)
-
-        # ----------------------------------------------------------------
-        # Step 3: Run parallel agents
-        # ----------------------------------------------------------------
-        self._log.info("Running parallel agents")
-
+    async def _collect(
+        self, competitor: Competitor, pricing_page: str
+    ) -> tuple[ReportGenerationAgentInput, list[str]]:
+        """Runs the four agents side by side. Returns their findings and the names of what is missing."""
+        company = {
+            "competitor_id": competitor.id,
+            "competitor_name": competitor.company_name,
+            "competitor_url": str(competitor.website),
+        }
+        pricing_input = PricingAgentInput(**company, pricing_url=pricing_page)
         saved = await self._saved_findings(pricing_input)
 
         async def findings(name: str, agent: BaseAgent, agent_input: AgentInput) -> BaseModel:
             return saved.get(name) or await agent.run(agent_input)
 
+        self._log.info("Running parallel agents")
+        # In the order of FINDINGS and SIGNAL_LABELS.
         outcomes = await asyncio.gather(
-            findings("research", self._research_agent, research_input),
-            findings("news", self._news_agent, news_input),
+            findings("research", self._research_agent, ResearchAgentInput(**company)),
+            findings("news", self._news_agent, NewsAgentInput(**company, days_back=30)),
             findings("pricing", self._pricing_agent, pricing_input),
-            findings("hiring", self._hiring_agent, hiring_input),
+            findings("hiring", self._hiring_agent, HiringAgentInput(**company, max_postings=20)),
             return_exceptions=True,
         )
         failures = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
@@ -183,9 +197,6 @@ class IntelligenceOrchestrator:
         if len(failures) == len(outcomes):
             raise failures[0]
 
-        research_result, news_result, pricing_result, hiring_result = (
-            None if isinstance(outcome, BaseException) else outcome for outcome in outcomes
-        )
         missing = [
             label
             for label, outcome in zip(SIGNAL_LABELS, outcomes, strict=True)
@@ -193,77 +204,43 @@ class IntelligenceOrchestrator:
         ]
         if missing:
             self._log.warning("Continuing without some signals", missing=missing)
-
         self._log.info("Parallel agents completed")
+        found = {
+            name: None if isinstance(outcome, BaseException) else outcome
+            for name, outcome in zip(FINDINGS, outcomes, strict=True)
+        }
+        return ReportGenerationAgentInput(**company, **found), missing
 
-        # ----------------------------------------------------------------
-        # Step 4: Synthesise with ReportGenerationAgent
-        # ----------------------------------------------------------------
-        report_input = ReportGenerationAgentInput(
-            competitor_id=competitor.id,
-            competitor_name=competitor.company_name,
-            competitor_url=str(competitor.website),
-            research=research_result,
-            news=news_result,
-            pricing=pricing_result,
-            hiring=hiring_result,
-        )
-
+    async def _write_report(
+        self, report: Report, findings: ReportGenerationAgentInput, pricing_page: str
+    ) -> ReportGenerationAgentOutput:
+        """Has the AI write the report. If that fails, the findings are kept for the next attempt."""
         try:
-            report_output = await self._report_agent.run(report_input)
+            output = await self._report_agent.run(findings)
         except AIExecutionException:
             # The next attempt then needs one request instead of five.
             report.raw_ai_response = json.dumps(
-                {**report_input.model_dump(mode="json"), "pricing_url": pricing_input.pricing_url},
-                ensure_ascii=False,
+                {**findings.model_dump(mode="json"), "pricing_url": pricing_page}, ensure_ascii=False
             )
             await self.repository.update(report)
             raise
         self._log.info("Report generation agent completed")
+        return output
 
-        # Stated by the application, not left to the model, so it is always there.
-        if missing:
-            report_output.summary = (
-                f"{report_output.summary.rstrip()}\n\n"
-                f"Not included in this report: {', '.join(missing)}. "
-                "This information could not be collected."
-            )
-        if pricing_result is None:
-            report_output.pricing_analysis = (
-                "Pricing information could not be collected for this report."
-            )
-
-        # ----------------------------------------------------------------
-        # Step 5: Persist all result fields to the Report row
-        # ----------------------------------------------------------------
-        report.summary = report_output.summary
-        report.strengths = report_output.strengths
-        report.weaknesses = report_output.weaknesses
-        report.opportunities = report_output.opportunities
-        report.threats = report_output.threats
-        report.pricing_analysis = report_output.pricing_analysis
-        report.feature_analysis = report_output.feature_analysis
-        report.market_position = report_output.market_position
+    async def _store(
+        self, report: Report, findings: ReportGenerationAgentInput, output: ReportGenerationAgentOutput
+    ) -> None:
+        """Writes the texts to the Report row, next to the findings they are based on."""
+        for name in REPORT_TEXTS:
+            setattr(report, name, getattr(output, name))
         # Store the actual agent results. Never ask the model to reconstruct its inputs.
         report.raw_ai_response = json.dumps({
-            **report_input.model_dump(mode="json"),
-            "swot": report_output.swot.model_dump(),
-            "recommendations": [rec.model_dump() for rec in report_output.recommendations],
+            **findings.model_dump(mode="json"),
+            "swot": output.swot.model_dump(),
+            "recommendations": [rec.model_dump() for rec in output.recommendations],
         }, ensure_ascii=False)
-
         await self.repository.update(report)
         self._log.info("Report fields persisted to database")
-
-        result = OrchestratorResult(
-            report_generation=report_output,
-            research=research_result,
-            news=news_result,
-            pricing=pricing_result,
-            hiring=hiring_result,
-        )
-
-        self._log.info("Orchestrator pipeline completed successfully")
-        return result
 
     async def _saved_findings(self, wanted: PricingAgentInput) -> dict[str, BaseModel]:
         """Returns the finished steps of a recent report that failed at its last step."""

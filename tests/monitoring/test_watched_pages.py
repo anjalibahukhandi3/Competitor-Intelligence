@@ -14,7 +14,7 @@ from src.domains.competitors.models import Competitor
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.snapshots import pictures
 from src.domains.snapshots.schemas import DetectedChangeAnalysis
-from src.jobs.tasks import _run_monitoring_pipeline
+from src.jobs.monitoring import _run_monitoring_pipeline
 from tests.helpers import add_competitor, signed_in_client
 from tests.monitoring.test_pictures import draw_page
 
@@ -54,8 +54,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(pictures, "download_picture", download)
     monkeypatch.setattr("src.ai.clients.firecrawl.FirecrawlClient.scrape", scrape)
     monkeypatch.setattr("src.ai.clients.gemini.GeminiClient.extract_structured", extract)
-    monkeypatch.setattr("src.domains.snapshots.services.SnapshotService._validate_public_target", AsyncMock())
-    monkeypatch.setattr("src.jobs.tasks.send_change_alerts_task.delay", site.alerts.append)
+    monkeypatch.setattr("src.domains.snapshots.capture.ensure_public_address", AsyncMock())
+    monkeypatch.setattr("src.jobs.alerts.send_change_alerts_task.delay", site.alerts.append)
     return site
 
 
@@ -186,8 +186,8 @@ async def test_each_competitor_is_due_after_its_own_interval() -> None:
         due = {ids[c.id] for c in await CompetitorRepository(session).get_due_for_check(now) if c.id in ids}
     assert due == {"new", "daily, 25h ago", "daily, 23h45 ago", "6-hourly, 7h ago"}
 
-    from src.jobs.tasks import _enqueue_due_checks
-    with patch("src.jobs.tasks.run_competitor_monitoring_task.delay") as queue:
+    from src.jobs.monitoring import _enqueue_due_checks
+    with patch("src.jobs.monitoring.run_competitor_monitoring_task.delay") as queue:
         await _enqueue_due_checks()
         queued = {ids.get(call.args[0]) for call in queue.call_args_list} - {None}
         assert queued == due

@@ -12,15 +12,14 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 
-from src.domains.snapshots.services import SnapshotCapture
+from src.domains.snapshots.capture import SnapshotCapture
 
 
 def _fake_task_engine(mock_session: AsyncMock) -> tuple[MagicMock, MagicMock]:
     """Builds a (fake_engine, fake_session_maker) pair matching the shape of
     ``src.database.create_task_engine()``'s return value, for patching
-    ``src.jobs.tasks.create_task_engine`` in tests.
+    ``src.jobs.common.create_task_engine`` in tests.
     """
     fake_engine = MagicMock()
     fake_engine.dispose = AsyncMock()
@@ -34,9 +33,9 @@ def _fake_task_engine(mock_session: AsyncMock) -> tuple[MagicMock, MagicMock]:
 
 
 def test_trigger_polling_dispatches_monitoring():
-    from src.jobs.tasks import trigger_monitoring_polling
+    from src.jobs.monitoring import trigger_monitoring_polling
 
-    with patch("src.jobs.tasks._enqueue_due_checks",
+    with patch("src.jobs.monitoring._enqueue_due_checks",
                new_callable=AsyncMock) as enqueue:
         trigger_monitoring_polling()
         enqueue.assert_awaited_once()
@@ -47,7 +46,7 @@ class TestRunMonitoringPipelineAsync:
 
     async def test_pipeline_returns_skipped_when_no_new_snapshot(self) -> None:
         """_run_monitoring_pipeline returns skipped when content hash unchanged."""
-        from src.jobs.tasks import _run_monitoring_pipeline
+        from src.jobs.monitoring import _run_monitoring_pipeline
 
         fake_snapshot = MagicMock(id="snap-existing")
         fake_snapshot_service = MagicMock()
@@ -58,10 +57,10 @@ class TestRunMonitoringPipelineAsync:
         mock_session = AsyncMock()
         fake_engine, fake_session_maker = _fake_task_engine(mock_session)
 
-        with patch("src.jobs.tasks.create_task_engine", return_value=(fake_engine, fake_session_maker)), \
-             patch("src.domains.snapshots.services.SnapshotService", return_value=fake_snapshot_service), \
-             patch("src.jobs.tasks._save_extras", new_callable=AsyncMock), \
-             patch("src.domains.snapshots.services.ChangeDetector"):
+        with patch("src.jobs.common.create_task_engine", return_value=(fake_engine, fake_session_maker)), \
+             patch("src.jobs.monitoring.SnapshotService", return_value=fake_snapshot_service), \
+             patch("src.jobs.monitoring._save_extras", new_callable=AsyncMock), \
+             patch("src.jobs.monitoring.ChangeDetector"):
             result = await _run_monitoring_pipeline("comp-001")
 
         assert result.get("skipped") is True
@@ -69,7 +68,7 @@ class TestRunMonitoringPipelineAsync:
 
     async def test_pipeline_creates_change_events_for_new_snapshot(self) -> None:
         """_run_monitoring_pipeline saves the snapshot together with the changes found in it."""
-        from src.jobs.tasks import _run_monitoring_pipeline
+        from src.jobs.monitoring import _run_monitoring_pipeline
 
         fake_new_snapshot = MagicMock(id="snap-new")
         fake_prev_snapshot = MagicMock(id="snap-prev")
@@ -89,12 +88,12 @@ class TestRunMonitoringPipelineAsync:
         mock_session = AsyncMock()
         fake_engine, fake_session_maker = _fake_task_engine(mock_session)
 
-        with patch("src.jobs.tasks.create_task_engine", return_value=(fake_engine, fake_session_maker)), \
-             patch("src.domains.snapshots.repositories.SnapshotRepository", return_value=fake_snapshot_repo), \
-             patch("src.domains.snapshots.services.SnapshotService", return_value=fake_snapshot_service), \
-             patch("src.domains.snapshots.services.ChangeDetector", return_value=fake_change_detector), \
-             patch("src.jobs.tasks._save_extras", new_callable=AsyncMock) as save_extras, \
-             patch("src.jobs.tasks.send_change_alerts_task.delay") as queue_alerts:
+        with patch("src.jobs.common.create_task_engine", return_value=(fake_engine, fake_session_maker)), \
+             patch("src.jobs.monitoring.SnapshotRepository", return_value=fake_snapshot_repo), \
+             patch("src.jobs.monitoring.SnapshotService", return_value=fake_snapshot_service), \
+             patch("src.jobs.monitoring.ChangeDetector", return_value=fake_change_detector), \
+             patch("src.jobs.monitoring._save_extras", new_callable=AsyncMock) as save_extras, \
+             patch("src.jobs.alerts.send_change_alerts_task.delay") as queue_alerts:
 
             result = await _run_monitoring_pipeline("comp-001")
 

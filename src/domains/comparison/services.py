@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from src.domains.comparison.schemas import ComparedCompany, ComparedPlan, ComparisonResponse
 from src.domains.competitors.models import Competitor
 from src.domains.competitors.repositories import CompetitorRepository
+from src.domains.competitors.schemas import own_company_first
 from src.domains.prices.models import PriceReading
 from src.domains.prices.parsing import read_plans
 from src.domains.prices.repositories import PriceReadingRepository
@@ -63,7 +64,7 @@ class ComparisonService:
             )
             for competitor in competitors
         ]
-        companies.sort(key=lambda c: (not c.is_own_company, c.company_name.casefold()))
+        companies.sort(key=own_company_first)
         return ComparisonResponse(items=companies)
 
     @staticmethod

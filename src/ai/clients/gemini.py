@@ -4,7 +4,7 @@ Uses the official ``google-genai`` SDK (google.genai) with async support.
 
 Architecture notes
 ------------------
-- ``GeminiClient`` provides async methods: ``generate_text``, ``generate_structured``, and ``extract_structured``.
+- ``GeminiClient`` provides async methods: ``generate_structured`` and ``extract_structured``.
 - Retries, latency logging, API-key validation, and JSON cleaning all preserved.
 - The Gemini SDK is instantiated per call using ``google.genai.Client``.
 """
@@ -178,60 +178,8 @@ class GeminiClient:
             ) from exc
 
     # ------------------------------------------------------------------
-    # Async methods required for text and structured generation
+    # Async methods required for structured generation
     # ------------------------------------------------------------------
-
-    async def generate_text(
-        self,
-        prompt: str,
-        system_prompt: str = "",
-        retries: int = 5,
-    ) -> str:
-        """Sends a text prompt to Gemini and returns the generated text response."""
-        log = logger.bind(model=self.model, client="GeminiClient")
-
-        if not is_api_key_configured(self.api_key):
-            log.warning("Gemini API key is missing or default placeholder")
-            raise AIConfigurationException("Gemini API key is not configured.")
-
-        client = genai.Client(api_key=self.api_key)
-        start_time = time.perf_counter()
-        attempt = 0
-
-        while attempt < retries:
-            attempt += 1
-            try:
-                log.info("Requesting Gemini text generation", attempt=attempt)
-                config = genai_types.GenerateContentConfig(
-                    system_instruction=system_prompt if system_prompt else None,
-                    temperature=settings.ai.agent_temperature,
-                    max_output_tokens=MAX_OUTPUT_TOKENS,
-                )
-                response = await self._generate_content(client, prompt, config)
-                duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
-                text = (response.text or "").strip()
-                log.info("Gemini text generation succeeded", duration_ms=duration_ms)
-                return text
-
-            except GeminiException as exc:
-                log.error("Gemini text generation failed", attempt=attempt, error=str(exc))
-                raise
-
-            except Exception as api_err:
-                duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
-                status_code = getattr(api_err, "code", None) or getattr(api_err, "status_code", None)
-                log.error(
-                    "Gemini API error during text generation",
-                    attempt=attempt,
-                    duration_ms=duration_ms,
-                    status_code=status_code,
-                    error=str(api_err),
-                )
-                if await self._prepare_retry(api_err, attempt, retries):
-                    continue
-                raise GeminiException(f"Gemini API error: {api_err}") from api_err
-
-        raise GeminiException("Gemini API retries exhausted.")
 
     async def generate_structured(
         self,

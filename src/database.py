@@ -74,7 +74,7 @@ def create_task_engine() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]
 
     FastAPI runs one long-lived event loop for the life of the process, so the
     module-level `engine` / `async_session_maker` above are safe to share across every
-    request there. Celery workers are different: `src/jobs/tasks.py` drives each task
+    request there. Celery workers are different: `src/jobs/common.py` drives each task
     through its own `asyncio.run(...)` call, so a brand-new event loop is created and
     destroyed per task. asyncpg binds its connections to the event loop that opened
     them, so reusing the FastAPI process's pooled `engine` inside a Celery task

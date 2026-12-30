@@ -17,7 +17,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.domains.snapshots.schemas import (
-    ChangeEventListResponse,
     ChangeEventResponse,
     MonitoringRunResult,
     SnapshotResponse,
@@ -121,7 +120,7 @@ class TestMonitoringAPI:
     def test_get_snapshot_returns_200_when_found(self, app_client) -> None:
         """GET /snapshots/{id} returns 200 and snapshot data when snapshot exists."""
         with patch(
-            "src.domains.snapshots.services.SnapshotService.get_snapshot",
+            "src.domains.snapshots.capture.SnapshotService.get_snapshot",
             new_callable=AsyncMock,
             return_value=FAKE_SNAPSHOT,
         ):
@@ -135,7 +134,7 @@ class TestMonitoringAPI:
     def test_get_snapshot_returns_404_when_not_found(self, app_client) -> None:
         """GET /snapshots/{id} returns 404 when snapshot does not exist."""
         with patch(
-            "src.domains.snapshots.services.SnapshotService.get_snapshot",
+            "src.domains.snapshots.capture.SnapshotService.get_snapshot",
             new_callable=AsyncMock,
             side_effect=ValueError("Snapshot not found"),
         ):

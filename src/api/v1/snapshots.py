@@ -23,6 +23,8 @@ from src.api.errors import service_errors_as_http
 from src.database import get_db
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.reports.repositories import ReportRepository
+from src.domains.snapshots.capture import SnapshotService
+from src.domains.snapshots.picture_service import PictureService
 from src.domains.snapshots.repositories import ChangeEventRepository, SnapshotRepository
 from src.domains.snapshots.schemas import (
     ChangeEventListResponse,
@@ -33,12 +35,7 @@ from src.domains.snapshots.schemas import (
     SnapshotResponse,
     TimelineResponse,
 )
-from src.domains.snapshots.services import (
-    MonitoringService,
-    PictureService,
-    SnapshotService,
-    TimelineService,
-)
+from src.domains.snapshots.services import MonitoringService, TimelineService
 from src.domains.users.models import User
 
 router = APIRouter()
@@ -59,12 +56,7 @@ def _make_timeline_service(db: AsyncSession) -> TimelineService:
 
 
 def make_monitoring_service(db: AsyncSession) -> MonitoringService:
-    return MonitoringService(
-        snapshot_repository=SnapshotRepository(db),
-        change_event_repository=ChangeEventRepository(db),
-        report_repository=ReportRepository(db),
-        competitor_repository=CompetitorRepository(db),
-    )
+    return MonitoringService(competitor_repository=CompetitorRepository(db))
 
 
 # ---------------------------------------------------------------------------

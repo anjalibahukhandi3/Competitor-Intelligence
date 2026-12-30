@@ -16,7 +16,7 @@ from src.domains.fees.schemas import FoundFees
 from src.domains.promises.app_store import AppReviews, Review
 from src.domains.promises.schemas import FoundClaims
 from src.exceptions import QueueUnavailableException
-from src.jobs.tasks import check_promises_task, read_fees_task
+from src.jobs.evidence import check_promises_task, read_fees_task
 from tests.evidence.test_quotes import fee
 from tests.helpers import add_competitor, signed_in_client
 
@@ -65,7 +65,8 @@ def world(monkeypatch):
     monkeypatch.setattr("src.ai.clients.firecrawl.FirecrawlClient.scrape", scrape)
     monkeypatch.setattr("src.ai.clients.gemini.GeminiClient.generate_structured", generate)
     monkeypatch.setattr("src.domains.promises.app_store.AppStoreClient.read", read)
-    monkeypatch.setattr("src.domains.snapshots.services.SnapshotService._validate_public_target", AsyncMock())
+    monkeypatch.setattr("src.domains.fees.services.ensure_public_address", AsyncMock())
+    monkeypatch.setattr("src.domains.promises.services.ensure_public_address", AsyncMock())
     monkeypatch.setattr("src.jobs.queue.ensure_queue_available", AsyncMock())
     monkeypatch.setattr("src.jobs.queue.enqueue", enqueue)
     return state

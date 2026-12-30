@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.domains.snapshots.schemas import DetectedChangeAnalysis
-from src.domains.snapshots.services import ChangeDetector
+from src.domains.snapshots.change_detector import ChangeDetector
 
 
 # ---------------------------------------------------------------------------
