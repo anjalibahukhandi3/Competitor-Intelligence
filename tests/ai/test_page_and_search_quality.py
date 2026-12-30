@@ -19,6 +19,7 @@ from src.ai.schemas import (
     NewsAgentInput,
     NewsAgentOutput,
     NewsItem,
+    Charge,
     PricingAgentInput,
     PricingAgentOutput,
 )
@@ -78,6 +79,23 @@ async def test_pricing_names_the_page_it_really_read(pages, source) -> None:
     assert result.source_urls == [source]
 
 
+async def test_charges_outside_the_plans_are_kept_when_the_page_proves_them() -> None:
+    def charge(amount: str, quote: str) -> Charge:
+        return Charge(name="Interest", amount=amount, quote=quote)
+
+    gemini = AsyncMock()
+    gemini.extract_structured.return_value = PricingAgentOutput(
+        tiers=[], has_free_tier=True, has_enterprise_tier=False, confidence=0.5,
+        other_charges=[
+            charge("42% per annum", "charged at 42% per annum"),
+            charge("40% per annum", "charged at 42% per annum"),
+            charge("5%", "a fee of 5%"),
+        ],
+    )
+    result = await PricingAgent(AsyncMock(), gemini).extract("Acme", SITE, "Interest is charged at **42%** per annum")
+    assert [item.amount for item in result.other_charges] == ["42% per annum"]
+
+
 async def test_one_report_fetches_a_page_once() -> None:
     pages = _pages({SITE: "Hi"})
     assert await pages.scrape(SITE) == await pages.scrape(f"{SITE}/")
@@ -90,6 +108,8 @@ async def test_news_asks_for_dated_recent_articles_and_lists_the_ones_used() -> 
     gemini.extract_structured.return_value = NewsAgentOutput(
         items=[
             NewsItem(headline="A", source="N", summary="A", url="https://n.com/1"),
+            NewsItem(headline="A2", source="N", summary="A", url="https://n.com/other", event="Funding"),
+            NewsItem(headline="A3", source="N", summary="A", url="https://n.com/other", event="funding "),
             NewsItem(headline="B", source="N", summary="B", url="https://made-up.com"),
         ],
         key_themes=[],
@@ -97,8 +117,9 @@ async def test_news_asks_for_dated_recent_articles_and_lists_the_ones_used() -> 
     )
     result = await NewsAgent(tavily, gemini).run(NewsAgentInput(**COMPANY))
     assert tavily.search.await_args.kwargs["topic"] == "news"
-    assert result.source_urls == ["https://n.com/1"]
-    assert result.items[1].url is None
+    assert [item.headline for item in result.items] == ["A", "A2", "B"]
+    assert result.source_urls == ["https://n.com/1", "https://n.com/other"]
+    assert result.items[2].url is None
 
 
 @pytest.mark.parametrize(

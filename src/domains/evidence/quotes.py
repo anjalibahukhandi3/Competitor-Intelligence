@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 
 from src.ai.text import decoded
 
@@ -23,9 +24,10 @@ _PER_AMOUNT = re.compile(
 )
 _PAISE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:p|ps|paise|paisa)\b", re.IGNORECASE)
 #: Words that nearly every fee has, so they don't tell which fee is meant.
-_COMMON_WORDS = {"fees", "charge", "charges", "with", "from", "each", "other", "your", "transaction"}
-#: Characters around a quote, without spaces, in which the name of its fee has to stand.
-NEAR_BEFORE, NEAR_AFTER = 300, 100
+_COMMON_WORDS = {
+    "fees", "charge", "charges", "with", "from", "each", "other", "your", "transaction",
+    "bank", "card", "account", "customer", "service",
+}
 _SCALE = {"la": 1e5, "cr": 1e7, "k": 1e3, "th": 1e3, "mi": 1e6, "mn": 1e6}
 _DASHES = str.maketrans({"–": "-", "—": "-", "−": "-", "’": "'", "‘": "'", "“": '"', "”": '"'})
 
@@ -39,7 +41,15 @@ class PageText:
     """The text of one page, ready to look up many quotes."""
 
     def __init__(self, text: str) -> None:
-        self._bare = _bare(text)
+        self._lines: list[tuple[str, str]] = []  # As written, and bare.
+        self._ends: list[int] = []  # Where each line ends in the bare text.
+        end = 0
+        for line in decoded(text).splitlines():
+            if bare := _bare(line):
+                end += len(bare)
+                self._lines.append((line.strip(), bare))
+                self._ends.append(end)
+        self._bare = "".join(bare for _, bare in self._lines)
 
     def contains(self, quote: str) -> bool:
         """Tells whether the page has these exact words."""
@@ -47,9 +57,11 @@ class PageText:
         return len(wanted) >= MIN_QUOTE_LENGTH and wanted in self._bare
 
     def names_near(self, quote: str, name: str) -> bool:
-        """Tells whether a word of the fee's name stands in the quote or close to it.
+        """Tells whether the quote stands where the page speaks about this fee.
 
-        Short quotes such as "No charges" can be on a page many times.
+        Short quotes such as "No charges" can be on a page many times. The
+        rarest word of the name, or half of its words, has to be in the quote,
+        its row, the heading above, or the two lines before in running text.
         """
         words = {
             bare
@@ -58,15 +70,31 @@ class PageText:
         }
         if not words:
             return True
+        counts = {word: self._bare.count(word) for word in words}
+        present = [word for word in words if counts[word]]
+        if not present:
+            return False
+        rarest = min(present, key=lambda word: (counts[word], word))
+
         wanted = _bare(quote)
         start = self._bare.find(wanted)
         while start >= 0:
-            end = start + len(wanted) + NEAR_AFTER
-            around = self._bare[max(0, start - NEAR_BEFORE) : end]
-            if any(word in around for word in words):
+            context = self._context(start, start + len(wanted))
+            if rarest in context or 2 * sum(word in context for word in words) >= len(words):
                 return True
             start = self._bare.find(wanted, start + 1)
         return False
+
+    def _context(self, start: int, end: int) -> str:
+        """Returns the lines a quote stands on with what introduces them, bare."""
+        first, last = bisect_right(self._ends, start), bisect_left(self._ends, end)
+        lines = [bare for _, bare in self._lines[first : last + 1]]
+        if not self._lines[first][0].startswith("|"):
+            lines += [bare for line, bare in self._lines[max(0, first - 2) : first] if not line.startswith("|")]
+        heading = next(
+            (bare for line, bare in reversed(self._lines[:first]) if line.startswith("#")), ""
+        )
+        return "\n".join([*lines, heading])
 
 
 def figures_in(quote: str) -> set[float]:

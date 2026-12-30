@@ -60,7 +60,7 @@ def test_an_unproven_fee_is_left_out(changes) -> None:
 
 
 def test_zero_fees_and_encoded_characters_are_kept() -> None:
-    kept = prove(fee(charge="fixed", low=0, high=0, minimum=None, quote="Zero joining & annual fee"), SOURCES)
+    kept = prove(fee(name="Joining fee", charge="fixed", low=0, high=0, minimum=None, quote="Zero joining & annual fee"), SOURCES)
     assert (kept.low, kept.high, kept.currency) == (0, 0, "INR")
 
 
@@ -84,11 +84,16 @@ def test_only_up_to_and_from_leave_a_range_open() -> None:
 
 
 def test_a_repeated_quote_must_stand_near_the_name_of_its_fee() -> None:
-    filler = "Unrelated words. " * 40
-    page = [("https://a.com", PageText(f"Doorstep Banking | No charges |{filler}| Locker rent | Ask us |"))]
+    page = [("https://a.com", PageText(
+        "# Doorstep\n\n| Doorstep banking | No charges |\n| Locker rent | Ask us |\n"
+        "## Statements\n| Printed copy | No charges |\n\nCheque book\nNo charges"
+    ))]
     free = {"charge": "fixed", "low": 0, "high": 0, "minimum": None, "quote": "No charges"}
     assert prove(fee(name="Doorstep banking fee", **free), page)
+    assert prove(fee(name="Cheque book", **free), page)
+    assert prove(fee(name="Statements by post", **free), page)
     assert prove(fee(name="Locker rent", **free), page) is None
+    assert prove(fee(name="Doorstep locker rent visit", **free), page) is None
 
 
 def test_a_pure_percentage_has_no_currency() -> None:

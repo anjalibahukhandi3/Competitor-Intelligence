@@ -225,6 +225,8 @@ class FeeReader:
             "- A table of steps for one fee is one entry: low and high are its lowest and highest fee, and the "
             "quote runs from the first step to the last.\n"
             "- Put steps, limits and rules in condition.\n"
+            "- condition says when the fee applies at all. Put charges by others, such as the customer's own bank "
+            "or mobile operator, in note.\n"
             "- '₹500 or 30%, whichever is lower' is a percent fee with low and high 30 and maximum 500; "
             "'whichever is higher' gives minimum 500 instead.\n"
             "- Leave low empty only for 'up to', and high only for 'from'.\n"
