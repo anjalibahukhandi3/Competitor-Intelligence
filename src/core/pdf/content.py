@@ -270,7 +270,8 @@ def _swot(report: Report, swot: dict[str, Any], company: str) -> list[Block]:
             ("opportunities", "Opportunities"),
             ("threats", "Threats"),
         )
-        if (points := to_list(swot.get(key)) or to_list(getattr(report, key)))
+        # The website shows the report's own fields, so they come first.
+        if (points := to_list(getattr(report, key)) or to_list(swot.get(key)))
     ]
     return [Block("swot", quadrants)] if quadrants else []
 
