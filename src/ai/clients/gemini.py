@@ -22,7 +22,12 @@ from pydantic import BaseModel, ValidationError
 import structlog
 
 from src.ai.clients.pacing import pacer_for
-from src.ai.exceptions import AIConfigurationException, GeminiException, GeminiQuotaException
+from src.ai.exceptions import (
+    AIConfigurationException,
+    GeminiException,
+    GeminiQuotaException,
+    GeminiTimeoutException,
+)
 from src.config import settings
 from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
 
@@ -36,6 +41,9 @@ MAX_OUTPUT_TOKENS = 32_768
 
 #: Longest single wait for a free slot, or for the time Google asks for.
 MAX_WAIT_SECONDS = 90.0
+
+#: Seconds between attempts while Google reports high demand, which often lasts minutes.
+BUSY_WAITS = (10, 30, 60, 90)
 
 
 def _error_details(error: Exception) -> list[dict]:
@@ -83,6 +91,8 @@ class GeminiClient:
     max_wait : float
         Longest time in seconds to wait before a call, for a free slot or
         because Google asks for it. The call fails when more is needed.
+    timeout_retries : int
+        How often a call without an answer is made again.
     """
 
     def __init__(
@@ -91,11 +101,13 @@ class GeminiClient:
         model: str | None = None,
         timeout: float | None = None,
         max_wait: float = MAX_WAIT_SECONDS,
+        timeout_retries: int = 1,
     ) -> None:
         self.api_key = api_key or settings.ai.gemini_api_key
         self.model = model or settings.ai.gemini_model
         self.timeout = timeout or settings.ai.gemini_timeout_seconds
         self.max_wait = max_wait
+        self.timeout_retries = timeout_retries
 
     async def _wait_for_slot(self) -> None:
         """Waits until another call is allowed."""
@@ -124,11 +136,25 @@ class GeminiClient:
                 return attempt < retries
         if attempt >= retries or status_code not in RETRYABLE_STATUS_CODES:
             return False
-        # 5, 15, then 45 seconds: a busy model rarely recovers sooner.
-        await asyncio.sleep(min(5 * 3 ** (attempt - 1), self.max_wait))
+        wait = BUSY_WAITS[min(attempt, len(BUSY_WAITS)) - 1]
+        await asyncio.sleep(min(wait, self.max_wait))
         return True
 
     async def _generate_content(
+        self,
+        client: genai.Client,
+        prompt: str,
+        config: genai_types.GenerateContentConfig,
+    ) -> genai_types.GenerateContentResponse:
+        """Makes one API call, and another when no answer came in time."""
+        for _ in range(self.timeout_retries):
+            try:
+                return await self._call(client, prompt, config)
+            except GeminiTimeoutException as exc:
+                logger.warning("Asking Gemini again", error=str(exc))
+        return await self._call(client, prompt, config)
+
+    async def _call(
         self,
         client: genai.Client,
         prompt: str,
@@ -147,7 +173,7 @@ class GeminiClient:
                     model=self.model, contents=prompt, config=config
                 )
         except TimeoutError as exc:
-            raise GeminiException(
+            raise GeminiTimeoutException(
                 f"Gemini did not answer within {self.timeout:g} seconds."
             ) from exc
 
@@ -159,7 +185,7 @@ class GeminiClient:
         self,
         prompt: str,
         system_prompt: str = "",
-        retries: int = 4,
+        retries: int = 5,
     ) -> str:
         """Sends a text prompt to Gemini and returns the generated text response."""
         log = logger.bind(model=self.model, client="GeminiClient")
@@ -212,7 +238,7 @@ class GeminiClient:
         prompt: str,
         schema_class: type[T],
         system_prompt: str = "",
-        retries: int = 4,
+        retries: int = 5,
     ) -> T:
         """Sends a prompt to Gemini and parses the JSON response into a Pydantic model."""
         log = logger.bind(model=self.model, schema=schema_class.__name__, client="GeminiClient")
@@ -297,7 +323,7 @@ class GeminiClient:
         prompt: str,
         schema_class: type[T],
         system_prompt: str = "",
-        retries: int = 4,
+        retries: int = 5,
     ) -> T:
         """Convenience alias for ``generate_structured`` to preserve agent compatibility."""
         return await self.generate_structured(

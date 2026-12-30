@@ -7,9 +7,10 @@ logger = structlog.get_logger(__name__)
 
 class AppException(Exception):
     """Base exception for all application errors."""
-    def __init__(self, message: str, status_code: int = 400):
+    def __init__(self, message: str, status_code: int = 400, code: str | None = None):
         self.message = message
         self.status_code = status_code
+        self.code = code
         super().__init__(message)
 
 class AIExecutionException(AppException):
@@ -38,7 +39,8 @@ async def app_exception_handler(request: Request, exc: AppException) -> JSONResp
             "success": False,
             "error": exc.message,
             "detail": exc.message,
-            "error_type": exc.__class__.__name__
+            "error_type": exc.__class__.__name__,
+            **({"code": exc.code} if exc.code else {}),
         }
     )
 

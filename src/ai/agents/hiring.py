@@ -48,7 +48,8 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
             f"Competitor Website: {input.competitor_url}\n"
             f"Max Postings Requested: {input.max_postings}\n\n"
             f"Raw Search Results from Tavily (Careers & Jobs):\n{formatted_results}\n\n"
-            f"Leave out jobs at another company with a similar name. "
+            f"Leave out jobs at another company with a similar name, and results that only contain the word. "
+            f"List in source_urls only the results you used. "
             f"Extract active job postings for {input.competitor_name}, infer departments, locations, "
             f"and key technology/skill requirements. Infer overall hiring growth signal (hiring, stable, contracting). "
             f"Give a total only if {input.competitor_name}'s own careers page states it. "
@@ -65,7 +66,8 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
             schema_class=HiringAgentOutput,
             system_prompt=system_prompt,
         )
-        result.source_urls = [r["url"] for r in search_results if r.get("url")]
+        found = {r["url"] for r in search_results if r.get("url")}
+        result.source_urls = [url for url in dict.fromkeys(result.source_urls) if url in found]
         own_pages = (input.competitor_url, *CAREER_PAGE_HOSTS)
         if not any(is_same_site(url, page) for url in result.source_urls for page in own_pages):
             result.total_open_roles = None

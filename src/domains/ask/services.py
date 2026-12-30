@@ -49,7 +49,7 @@ class AskService:
         self.event_repo = change_event_repository
         self.report_repo = report_repository
         self.gemini = gemini_client or GeminiClient(
-            timeout=ANSWER_TIMEOUT_SECONDS, max_wait=MAX_WAIT_SECONDS
+            timeout=ANSWER_TIMEOUT_SECONDS, max_wait=MAX_WAIT_SECONDS, timeout_retries=0
         )
 
     async def ask(self, user_id: str, request: AskRequest) -> AskResponse:

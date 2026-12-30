@@ -5,7 +5,19 @@ means adding two lines in this file only — the rest of the app is untouched.
 """
 
 from fastapi import APIRouter
-from src.api.v1 import alerts, ask, auth, comparison, competitors, monitoring, prices, reports, snapshots
+from src.api.v1 import (
+    alerts,
+    ask,
+    auth,
+    comparison,
+    competitors,
+    fees,
+    monitoring,
+    prices,
+    promises,
+    reports,
+    snapshots,
+)
 
 api_router = APIRouter()
 
@@ -18,4 +30,6 @@ api_router.include_router(alerts.router, prefix="/alerts", tags=["Alerts"])
 api_router.include_router(ask.router, prefix="/ask", tags=["Ask Your Data"])
 api_router.include_router(comparison.router, prefix="/comparison", tags=["Comparison"])
 api_router.include_router(prices.router, prefix="/prices", tags=["Price History"])
+api_router.include_router(fees.router, prefix="/fees", tags=["True Cost"])
+api_router.include_router(promises.router, prefix="/promises", tags=["Promise Check"])
 api_router.include_router(snapshots.router, prefix="", tags=["Monitoring"])

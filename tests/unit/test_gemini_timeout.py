@@ -36,8 +36,8 @@ async def test_unanswered_call_ends_at_the_deadline(structured: bool) -> None:
                 await client.generate_text("prompt")
 
     assert time.perf_counter() - started < 5
-    # Celery retries the whole job later, so the client does not retry a timeout.
-    assert call.await_count == 1
+    # Asked once more, so that one slow answer does not cost a report a section.
+    assert call.await_count == 2
 
 
 def test_default_deadline_comes_from_settings() -> None:

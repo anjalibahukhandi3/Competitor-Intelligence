@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, TypedDict
 
-PageKind = Literal["homepage", "pricing", "features", "product", "careers", "blog", "docs"]
+PageKind = Literal["homepage", "pricing", "features", "product", "careers", "blog", "docs", "fees", "terms"]
 CheckInterval = Literal[6, 12, 24, 72, 168]
 
 DEFAULT_CHECK_HOURS = 24

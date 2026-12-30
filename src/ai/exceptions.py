@@ -23,6 +23,10 @@ class GeminiException(AIExecutionException):
     pass
 
 
+class GeminiTimeoutException(GeminiException):
+    """Raised when Gemini does not answer in time."""
+
+
 class GeminiQuotaException(GeminiException):
     """Raised when the day's Gemini requests are used up. Retrying helps only the next day."""
 

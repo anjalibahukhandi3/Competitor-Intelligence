@@ -117,6 +117,8 @@ try:
     from src.domains.snapshots.models import CompetitorSnapshot, ChangeEvent  # noqa: F401
     from src.domains.alerts.models import AlertDelivery, AlertSettings  # noqa: F401
     from src.domains.prices.models import PriceReading  # noqa: F401
+    from src.domains.fees.models import FeeReading  # noqa: F401
+    from src.domains.promises.models import PromiseCheck  # noqa: F401
 
     from sqlalchemy.orm import configure_mappers
     configure_mappers()

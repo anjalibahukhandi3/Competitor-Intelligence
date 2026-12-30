@@ -216,7 +216,7 @@ class HiringAgentOutput(BaseModel):
 
     source_urls: list[str] = Field(
         default_factory=list,
-        description="Leave empty — the application records the pages it read",
+        description="Addresses of the search results used, copied exactly",
     )
     postings: list[JobPosting] = Field(description="All detected job postings")
     total_open_roles: int | None = Field(

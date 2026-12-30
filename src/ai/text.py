@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from urllib.parse import urlsplit
 
@@ -14,10 +15,15 @@ _IMAGE = re.compile("!" + _LABEL + _TARGET, re.DOTALL)
 _LINK = re.compile(_LABEL + _TARGET, re.DOTALL)
 
 
+def decoded(text: str) -> str:
+    """Turns "&amp;" and the like into characters, also when a site encoded them twice."""
+    return html.unescape(html.unescape(text))
+
+
 def readable_text(markdown: str) -> str:
     """Keeps what a visitor reads: link and image texts stay, their addresses go."""
     text = _LINK.sub(r"\1", _IMAGE.sub(r"\1", markdown))
-    lines = (line.rstrip() for line in text.splitlines())
+    lines = (line.rstrip() for line in decoded(text).splitlines())
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 

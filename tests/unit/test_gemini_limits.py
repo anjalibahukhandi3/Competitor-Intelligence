@@ -82,9 +82,9 @@ async def test_waits_as_long_as_google_asks(clock) -> None:
 
 
 async def test_busy_model_is_tried_again_with_growing_waits(clock) -> None:
-    clock.answers = [_error(503), _error(503), _error(503), GOOD]
+    clock.answers = [_error(503)] * 4 + [GOOD]
     assert (await _ask()).text == "ok"
-    assert clock.starts == [0, 5, 20, 65]
+    assert clock.starts == [0, 10, 40, 100, 190]
 
 
 async def test_used_up_day_ends_at_once(clock) -> None:

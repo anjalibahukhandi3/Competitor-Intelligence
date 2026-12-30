@@ -51,6 +51,8 @@ See [production readiness](PRODUCTION_READINESS.md) for authentication limits an
 ## Features
 
 - **Compare** shows companies side by side: prices, plans, features and hiring. Add your own company, or mark one as yours in the Competitors menu, and it comes first.
+- **True cost** reads the fees on a company's own fees, terms and pricing pages. A fee is shown only when its exact words and every figure are on the page.
+- **Promise check** compares the claims on a company's homepage with up to 200 recent App Store reviews. The AI matches reviews to claims, and the app counts them. It needs the app's App Store address.
 - **Price history** charts what each plan cost and lists every price change. Prices are read when a watched pricing page changes and when a report is made.
 - **Ask your data** answers questions such as “Who raised prices this month?” with Gemini, from saved records only, and lists the records it used.
 - **Choose what to watch** sets up to eight pages per competitor and how often they are checked, from every 6 hours to once a week. Celery Beat looks for due checks every hour. Each page is one Firecrawl request per check.
@@ -89,6 +91,8 @@ Every screen in `frontend/src/app` calls the API through `frontend/src/services/
 | Reports and PDFs | `reports` | `reports.py` | `reports`, `src/ai`, `src/core/pdf` | `generate_report_task`, `trigger_weekly_report_emails` |
 | Compare | `compare` | `comparison.py` | `comparison` | Uses saved prices and reports |
 | Price history | `prices` | `prices.py` | `prices` | Read during checks and reports |
+| True cost | `true-cost` | `fees.py` | `fees`, `evidence` | `read_fees_task` |
+| Promise check | `promises` | `promises.py` | `promises`, `evidence` | `check_promises_task` |
 | Ask your data | `ask` | `ask.py` | `ask` | None |
 | Alerts | `alerts` | `alerts.py` | `alerts` | `send_change_alerts_task` |
 
@@ -100,9 +104,9 @@ The worker saves structured research, pricing tiers, news, hiring, SWOT and reco
 
 Reports use the full layout when [Pango](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html) is installed, as it is in the Docker images. Without it, which is common on Windows, the same content is written in a simpler layout. To rebuild the PDFs of finished reports, run `uv run python regenerate_pdfs.py --all`.
 
-Firecrawl requests fresh Markdown for the homepage and pricing page. If pricing fails, the pricing agent checks the homepage and records that fallback. A failed scrape of both pages cannot create a new snapshot. A partial monitoring scan keeps the last known content for the unavailable page, while a page that no longer exists (404 or 410) counts as removed. The research and pricing prompts each use up to 120,000 characters per page.
+Firecrawl requests fresh Markdown for the homepage and pricing page. If pricing fails or shows the homepage, the pricing agent uses the homepage and records that fallback. A failed scrape of both pages cannot create a new snapshot. A partial monitoring scan keeps the last known content for the unavailable page, while a page that no longer exists (404 or 410) counts as removed. The research and pricing prompts each use up to 120,000 characters per page, without link addresses.
 
-When upgrading an existing installation, replace the retired Gemini model in your environment with a supported structured-output model. The examples use `GEMINI_MODEL=gemini-3.6-flash`. Restart the worker after updating settings. Generate a new report to refresh older PDFs. Missing historical evidence cannot be recovered from an old PDF.
+When upgrading an existing installation, replace the retired Gemini model in your environment with a supported structured-output model. The examples use `GEMINI_MODEL=gemini-3.6-flash`. Free keys allow about 5 requests a minute and one report makes 5, so calls are paced by `GEMINI_REQUESTS_PER_MINUTE`. Raise it for a paid key. Restart the worker after updating settings. Generate a new report to refresh older PDFs. Missing historical evidence cannot be recovered from an old PDF.
 
 ## Repository structure
 

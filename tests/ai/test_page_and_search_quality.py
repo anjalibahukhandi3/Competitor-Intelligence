@@ -32,9 +32,10 @@ def test_link_addresses_are_dropped_and_their_texts_kept() -> None:
     page = (
         "# Pay\n\n[![Logo](https://cdn.acme.com/a_(1).png)\\\nHome](https://acme.com/home?x=1 \"Home\")\n\n\n\n"
         "- [Plans \\[new\\]](https://acme.com/plans)\n[](https://acme.com/top)\nPro costs $20 (yearly) [note]"
+        "\nJoining &amp;amp; annual"
     )
     assert readable_text(page) == (
-        "# Pay\n\nLogo\\\nHome\n\n- Plans \\[new\\]\n\nPro costs $20 (yearly) [note]"
+        "# Pay\n\nLogo\\\nHome\n\n- Plans \\[new\\]\n\nPro costs $20 (yearly) [note]\nJoining & annual"
     )
     assert linked_hosts(page) == ["cdn.acme.com", "acme.com"]
 
@@ -112,10 +113,11 @@ async def test_job_boards_never_give_the_number_of_open_roles(source, expected) 
     tavily, gemini = AsyncMock(), AsyncMock()
     tavily.search.return_value = [{"url": source}]
     gemini.extract_structured.return_value = HiringAgentOutput(
-        postings=[], total_open_roles=75, top_departments=[], confidence=0.5
+        source_urls=[source, "https://made-up.com"], postings=[], total_open_roles=75, top_departments=[], confidence=0.5
     )
     result = await HiringAgent(tavily, gemini).run(HiringAgentInput(**COMPANY))
     assert result.total_open_roles == expected
+    assert result.source_urls == [source]
 
 
 async def test_search_sends_the_date_limit_only_when_asked(monkeypatch) -> None:

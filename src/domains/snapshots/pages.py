@@ -22,6 +22,8 @@ CATEGORY_BY_KIND: dict[PageKind, ChangeCategory] = {
     "careers": "Hiring",
     "blog": "Marketing",
     "docs": "Documentation",
+    "fees": "Pricing",
+    "terms": "Documentation",
 }
 
 
