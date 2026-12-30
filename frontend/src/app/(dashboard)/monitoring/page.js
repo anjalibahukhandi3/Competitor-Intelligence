@@ -4,6 +4,7 @@ import { Suspense, useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import toast from 'react-hot-toast'
 import ChangeEntry from '@/components/changes/ChangeEntry'
+import BeforeAfterModal from '@/components/monitoring/BeforeAfterModal'
 import SnapshotViewModal from '@/components/monitoring/SnapshotViewModal'
 import Button from '@/components/ui/Button'
 import EmptyState from '@/components/ui/EmptyState'
@@ -61,6 +62,7 @@ function MonitoringView() {
   const [loadingTimeline, setLoadingTimeline] = useState(false)
 
   const [selectedSnapshotId, setSelectedSnapshotId] = useState(null)
+  const [comparedSnapshotId, setComparedSnapshotId] = useState(null)
   const [runningMonitoring, setRunningMonitoring] = useState(false)
 
   useEffect(() => {
@@ -129,7 +131,7 @@ function MonitoringView() {
     <>
       <PageHeader
         title="Monitoring"
-        description="What changed on competitor homepages and pricing pages."
+        description="What changed on the pages you watch."
         actions={
           <>
             <Button variant="secondary" onClick={refresh}>
@@ -198,19 +200,20 @@ function MonitoringView() {
                 />
               )
             ) : (
-              <div className="space-y-10">
+              <div className="space-y-6">
                 {groupByDay(changes).map((group) => (
-                  <section key={group.day} className="md:grid md:grid-cols-[9rem_minmax(0,1fr)] md:gap-8">
-                    <h2 className="border-b border-ink pb-2 text-base md:border-b-0 md:border-t md:pt-5">
+                  <section key={group.day} className="md:grid md:grid-cols-[9rem_minmax(0,1fr)] md:gap-4">
+                    <h2 className="pb-3 text-base md:pt-6">
                       {group.day}
                     </h2>
-                    <div className="md:border-t md:border-ink">
+                    <div className="surface">
                       {group.changes.map((change) => (
                         <ChangeEntry
                           key={change.id}
                           change={change}
                           competitorName={nameById[change.competitor_id]}
                           when={formatTime(change.created_at)}
+                          onCompare={setComparedSnapshotId}
                         />
                       ))}
                     </div>
@@ -248,11 +251,11 @@ function MonitoringView() {
                 description="Snapshots, changes and reports for this competitor are listed here as they happen."
               />
             ) : (
-              <ol className="border-t border-ink">
+              <ol className="surface">
                 {timelineItems.map((item) => (
                   <li
                     key={`${item.event_type}-${item.event_id}`}
-                    className="grid gap-x-8 gap-y-2 border-b border-line py-4 md:grid-cols-[11rem_minmax(0,1fr)_auto] md:items-baseline"
+                    className="row grid gap-x-8 gap-y-2 md:grid-cols-[11rem_minmax(0,1fr)_auto] md:items-baseline"
                   >
                     <time dateTime={item.created_at} className="text-sm text-muted">
                       {formatDateTime(item.created_at)}
@@ -291,6 +294,14 @@ function MonitoringView() {
         isOpen={Boolean(selectedSnapshotId)}
         onClose={() => setSelectedSnapshotId(null)}
         snapshotId={selectedSnapshotId}
+        onCompare={(snapshotId) => {
+          setSelectedSnapshotId(null)
+          setComparedSnapshotId(snapshotId)
+        }}
+      />
+      <BeforeAfterModal
+        snapshotId={comparedSnapshotId}
+        onClose={() => setComparedSnapshotId(null)}
       />
     </>
   )

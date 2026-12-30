@@ -1,13 +1,14 @@
+import Button from '@/components/ui/Button'
 import { toLines } from '@/utils/helpers'
 
 /** One detected change: who, what kind, what happened, and the text that moved. */
-export default function ChangeEntry({ change, competitorName, when }) {
+export default function ChangeEntry({ change, competitorName, when, onCompare }) {
   const removed = toLines(change.removed_content)
   const added = toLines(change.added_content)
   const impact = change.impact_score || 'Medium'
 
   return (
-    <article className="border-b border-line py-5">
+    <article className="row py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm text-muted">
         <p>
           {competitorName && (
@@ -18,7 +19,7 @@ export default function ChangeEntry({ change, competitorName, when }) {
           {change.category.toLowerCase()}
         </p>
         <p>
-          <span className={impact === 'High' ? 'font-semibold text-danger' : ''}>
+          <span className={impact === 'High' ? 'font-bold text-danger' : ''}>
             {impact} impact
           </span>
           <span className="ml-4">{when}</span>
@@ -34,6 +35,12 @@ export default function ChangeEntry({ change, competitorName, when }) {
           )}
           {added.length > 0 && <DiffLines label="Added" lines={added} className="marked sweep" />}
         </dl>
+      )}
+
+      {onCompare && change.snapshot_id && (
+        <Button variant="secondary" size="sm" className="mt-3" onClick={() => onCompare(change.snapshot_id)}>
+          See before and after
+        </Button>
       )}
     </article>
   )

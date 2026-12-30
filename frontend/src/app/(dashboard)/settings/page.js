@@ -1,12 +1,13 @@
 'use client'
 
+import Link from 'next/link'
+import PasswordForm from '@/components/settings/PasswordForm'
+import ProfileForm from '@/components/settings/ProfileForm'
 import PageHeader from '@/components/ui/PageHeader'
 import Section from '@/components/ui/Section'
 import ThemeSwitch from '@/components/ui/ThemeSwitch'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTheme } from '@/contexts/ThemeContext'
-
-const UNAVAILABLE = ['Profile', 'Notification preferences', 'Password and security']
 
 export default function SettingsPage() {
   const { user } = useAuth()
@@ -16,21 +17,24 @@ export default function SettingsPage() {
     <div className="max-w-2xl">
       <PageHeader title="Settings" description={user?.email && `Signed in as ${user.email}`} />
 
-      <Section title="Appearance">
-        <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+      <ProfileForm />
+      <PasswordForm />
+
+      <Section title="Appearance" className="mt-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <p>{isDark ? 'Dark' : 'Light'} theme</p>
           <ThemeSwitch />
         </div>
       </Section>
 
-      <Section title="Account" className="mt-10">
+      <Section title="Notifications" className="mt-5">
         <ul>
-          {UNAVAILABLE.map((name) => (
-            <li key={name} className="flex justify-between gap-4 border-b border-line py-4">
-              <span>{name}</span>
-              <span className="text-muted">Not available yet</span>
-            </li>
-          ))}
+          <li className="row flex justify-between gap-4">
+            <span>Alerts</span>
+            <Link href="/alerts" className="link">
+              Choose what to be told
+            </Link>
+          </li>
         </ul>
       </Section>
     </div>

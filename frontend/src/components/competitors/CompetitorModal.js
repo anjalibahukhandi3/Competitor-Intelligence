@@ -26,6 +26,7 @@ export default function CompetitorModal({
   onClose,
   competitor = null,
   onSuccess,
+  ownCompany = false,
 }) {
   const isEditing = Boolean(competitor?.id)
 
@@ -99,7 +100,7 @@ export default function CompetitorModal({
         await competitorsApi.update(competitor.id, payload)
         toast.success(`${payload.company_name} updated`)
       } else {
-        await competitorsApi.create(payload)
+        await competitorsApi.create({ ...payload, is_own_company: ownCompany })
         toast.success(`${payload.company_name} added`)
       }
 
@@ -116,9 +117,19 @@ export default function CompetitorModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEditing ? `Edit ${competitor.company_name}` : 'Add a competitor'}
+      title={
+        isEditing
+          ? `Edit ${competitor.company_name}`
+          : ownCompany
+            ? 'Add your company'
+            : 'Add a competitor'
+      }
       subtitle={
-        isEditing ? undefined : 'Their homepage and pricing page will be checked for changes.'
+        isEditing
+          ? undefined
+          : ownCompany
+            ? 'It is read from your website, just like a competitor, and shown first in comparisons.'
+            : 'Their homepage and pricing page will be checked for changes. You can choose other pages later.'
       }
       maxWidth="max-w-xl"
     >
@@ -175,7 +186,7 @@ export default function CompetitorModal({
 
         <div className="mt-2 flex flex-wrap gap-3 sm:col-span-2">
           <Button type="submit" loading={loading}>
-            {isEditing ? 'Save changes' : 'Add competitor'}
+            {isEditing ? 'Save changes' : ownCompany ? 'Add your company' : 'Add competitor'}
           </Button>
           <Button variant="secondary" onClick={onClose} disabled={loading}>
             Cancel

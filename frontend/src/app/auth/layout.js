@@ -1,9 +1,8 @@
 'use client'
 
 import ProtectedRoute from '@/components/auth/ProtectedRoute'
-import PageStack from '@/components/landing/PageStack'
 import Wordmark from '@/components/layout/Wordmark'
-import LinePattern from '@/components/pattern/LinePattern'
+import SampleTowers from '@/components/towers/SampleTowers'
 import ThemeToggle from '@/components/ui/ThemeToggle'
 
 export default function AuthLayout({ children }) {
@@ -15,11 +14,10 @@ export default function AuthLayout({ children }) {
             <Wordmark />
             <ThemeToggle />
           </div>
-          <main className="mx-auto max-w-sm pb-16 pt-14 sm:pt-20">{children}</main>
+          <main className="page mx-auto max-w-sm pb-16 pt-14 sm:pt-20">{children}</main>
         </div>
-        <aside className="sticky top-0 hidden h-screen bg-panel lg:block">
-          <LinePattern />
-          <PageStack className="relative h-full pt-10" />
+        <aside className="sticky top-4 m-4 ml-0 stage hidden h-[calc(100vh-2rem)] overflow-hidden lg:block">
+          <SampleTowers count={3} className="h-full pt-10" />
         </aside>
       </div>
     </ProtectedRoute>

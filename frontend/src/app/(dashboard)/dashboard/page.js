@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import ChangeEntry from '@/components/changes/ChangeEntry'
@@ -9,14 +9,14 @@ import ChangesByMonth from '@/components/dashboard/ChangesByMonth'
 import ReportRow from '@/components/reports/ReportRow'
 import ReportTriggerModal from '@/components/reports/ReportTriggerModal'
 import ReportViewModal from '@/components/reports/ReportViewModal'
+import CompetitorTowers from '@/components/dashboard/CompetitorTowers'
 import Button from '@/components/ui/Button'
 import EmptyState from '@/components/ui/EmptyState'
 import Figures from '@/components/ui/Figures'
-import PageHeader from '@/components/ui/PageHeader'
 import Section from '@/components/ui/Section'
 import SkeletonLoader from '@/components/ui/SkeletonLoader'
 import { useReportDownload } from '@/hooks/useReportDownload'
-import { competitorsApi, monitoringApi } from '@/services/api'
+import { competitorsApi, monitoringApi, pricesApi } from '@/services/api'
 import { fetchReportsFor } from '@/services/reports'
 import { formatDay, formatTime, pluralize, stripProtocol } from '@/utils/helpers'
 
@@ -32,21 +32,24 @@ export default function DashboardPage() {
   const [competitors, setCompetitors] = useState(EMPTY_LIST)
   const [changes, setChanges] = useState(EMPTY_LIST)
   const [reports, setReports] = useState(EMPTY_LIST)
+  const [prices, setPrices] = useState(null)
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
   const [viewingReport, setViewingReport] = useState(null)
 
   const fetchDashboard = useCallback(async () => {
-    const [competitorList, changeList] = await Promise.all([
+    const [competitorList, changeList, priceList] = await Promise.all([
       competitorsApi.getAll(1, 100).then((res) => res.data).catch(() => EMPTY_LIST),
       monitoringApi.getChanges(CHANGE_LIMIT).then((res) => res.data).catch(() => EMPTY_LIST),
+      pricesApi.getHistory().then((res) => res.data.items).catch(() => null),
     ])
     const reportList = await fetchReportsFor(competitorList.items, 5)
 
     setCompetitors(competitorList)
     setChanges(changeList)
     setReports(reportList)
+    setPrices(priceList)
     setLoading(false)
   }, [])
 
@@ -55,7 +58,10 @@ export default function DashboardPage() {
   }, [fetchDashboard])
 
   const nameById = Object.fromEntries(competitors.items.map((c) => [c.id, c.company_name]))
-  const thisWeek = changes.items.filter((c) => Date.now() - new Date(c.created_at) < WEEK_MS)
+  const thisWeek = useMemo(
+    () => changes.items.filter((c) => Date.now() - new Date(c.created_at) < WEEK_MS),
+    [changes]
+  )
   const highImpact = thisWeek.filter((c) => c.impact_score === 'High').length
 
   const summary = loading
@@ -79,18 +85,31 @@ export default function DashboardPage() {
 
   return (
     <>
-      <PageHeader
-        title="Dashboard"
-        description={summary}
-        actions={
-          <>
-            <Button variant="secondary" onClick={() => setIsReportModalOpen(true)}>
+      <header className="stage mb-5 overflow-hidden">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4 px-5 pt-6 sm:px-7">
+          <div>
+            <h1 className="text-[28px] sm:text-[32px]">Dashboard</h1>
+            <p className="mt-1 text-white/90">{summary}</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="glass" onClick={() => setIsReportModalOpen(true)}>
               Generate report
             </Button>
-            <Button onClick={() => setIsAddModalOpen(true)}>Add competitor</Button>
-          </>
-        }
-      />
+            <Button variant="light" onClick={() => setIsAddModalOpen(true)}>Add competitor</Button>
+          </div>
+        </div>
+        <div className="h-[380px] sm:h-[400px]">
+          {!loading && (
+            <CompetitorTowers
+              competitors={competitors.items}
+              prices={prices}
+              changes={thisWeek}
+              onAdd={() => setIsAddModalOpen(true)}
+              className="h-full"
+            />
+          )}
+        </div>
+      </header>
 
       {loading ? (
         <SkeletonLoader count={6} height="88px" />
@@ -104,7 +123,7 @@ export default function DashboardPage() {
         <>
           <Figures items={figures} />
 
-          <div className="mt-12 grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <Section
               title="Latest changes"
               action={<Link href="/monitoring" className="link text-sm">All changes</Link>}
@@ -114,25 +133,27 @@ export default function DashboardPage() {
                   Nothing has changed yet. Run a check from Monitoring to compare pages now.
                 </p>
               ) : (
-                changes.items.slice(0, 4).map((change) => (
-                  <ChangeEntry
-                    key={change.id}
-                    change={change}
-                    competitorName={nameById[change.competitor_id]}
-                    when={`${formatDay(change.created_at)}, ${formatTime(change.created_at)}`}
-                  />
-                ))
+                <div>
+                  {changes.items.slice(0, 4).map((change) => (
+                    <ChangeEntry
+                      key={change.id}
+                      change={change}
+                      competitorName={nameById[change.competitor_id]}
+                      when={`${formatDay(change.created_at)}, ${formatTime(change.created_at)}`}
+                    />
+                  ))}
+                </div>
               )}
             </Section>
 
-            <div className="space-y-12">
+            <div className="space-y-5">
               <Section
                 title="Competitors"
                 action={<Link href="/competitors" className="link text-sm">See all</Link>}
               >
                 <ul>
                   {competitors.items.slice(0, 5).map((competitor) => (
-                    <li key={competitor.id} className="border-b border-line py-3">
+                    <li key={competitor.id} className="row py-3">
                       <Link href="/competitors" className="group block">
                         <span className="block font-medium group-hover:underline">
                           {competitor.company_name}
@@ -153,7 +174,7 @@ export default function DashboardPage() {
           <Section
             title="Recent reports"
             action={<Link href="/reports" className="link text-sm">All reports</Link>}
-            className="mt-12"
+            className="mt-5"
           >
             {reports.items.length === 0 ? (
               <p className="py-5 text-muted">No reports yet. Generate one for any competitor.</p>

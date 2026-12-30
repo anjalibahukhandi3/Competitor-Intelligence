@@ -2,20 +2,16 @@
 
 import { useState, useEffect } from 'react'
 import Modal from '@/components/ui/Modal'
+import Button from '@/components/ui/Button'
 import Tabs from '@/components/ui/Tabs'
 import LoadingSpinner from '@/components/ui/LoadingSpinner'
 import { monitoringApi } from '@/services/api'
 import { formatDateTime } from '@/utils/helpers'
 
-const PAGES = [
-  { id: 'homepage_content', label: 'Homepage' },
-  { id: 'pricing_content', label: 'Pricing page' },
-]
-
-export default function SnapshotViewModal({ isOpen, onClose, snapshotId }) {
+export default function SnapshotViewModal({ isOpen, onClose, snapshotId, onCompare }) {
   const [snapshot, setSnapshot] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [activePage, setActivePage] = useState(PAGES[0].id)
+  const [activePage, setActivePage] = useState(0)
 
   useEffect(() => {
     if (!isOpen || !snapshotId) return
@@ -24,6 +20,7 @@ export default function SnapshotViewModal({ isOpen, onClose, snapshotId }) {
     const fetchSnapshot = async () => {
       setLoading(true)
       setSnapshot(null)
+      setActivePage(0)
       try {
         const res = await monitoringApi.getSnapshot(snapshotId)
         if (current) setSnapshot(res.data)
@@ -40,6 +37,9 @@ export default function SnapshotViewModal({ isOpen, onClose, snapshotId }) {
     }
   }, [isOpen, snapshotId])
 
+  const pages = snapshot?.pages ?? []
+  const text = pages[activePage]?.content
+
   return (
     <Modal
       isOpen={isOpen}
@@ -54,14 +54,24 @@ export default function SnapshotViewModal({ isOpen, onClose, snapshotId }) {
         <p className="py-8 text-muted">This snapshot could not be loaded.</p>
       ) : (
         <>
-          <Tabs tabs={PAGES} active={activePage} onChange={setActivePage} label="Captured page" />
-          {snapshot[activePage] ? (
-            <pre className="mt-5 max-h-[55vh] overflow-auto whitespace-pre-wrap break-words bg-panel p-5 text-[13px] leading-relaxed">
-              {snapshot[activePage]}
+          <div className="overflow-x-auto pb-1">
+            <Tabs
+              tabs={pages.map((page, index) => ({ id: index, label: page.label }))}
+              active={activePage}
+              onChange={setActivePage}
+              label="Captured page"
+            />
+          </div>
+          {text ? (
+            <pre className="mt-5 max-h-[55vh] overflow-auto whitespace-pre-wrap break-words rounded-control bg-panel p-5 text-[13px] leading-relaxed">
+              {text}
             </pre>
           ) : (
             <p className="mt-5 text-muted">This page was not captured in this snapshot.</p>
           )}
+          <Button variant="secondary" className="mt-5" onClick={() => onCompare(snapshot.id)}>
+            See before and after
+          </Button>
           {snapshot.content_hash && (
             <p className="mt-4 break-all text-[13px] text-muted">Content hash {snapshot.content_hash}</p>
           )}

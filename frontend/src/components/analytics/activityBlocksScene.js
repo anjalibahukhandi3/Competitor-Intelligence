@@ -1,27 +1,32 @@
 import {
-  AmbientLight,
-  BoxGeometry,
   CanvasTexture,
   Color,
   DirectionalLight,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
+  MeshStandardMaterial,
   PlaneGeometry,
   SRGBColorSpace,
 } from 'three'
+import { roundedSlab } from '@/components/three/roundedSlab'
 import { createStage, ease, themeColor } from '@/components/three/stage'
 
 const STEP = 1
 const BLOCK = 0.72
 const MAX_HEIGHT = 2.4
 
+/** Reads a CSS colour such as var(--chart-1) as three can use it. */
+const resolveColour = (value) =>
+  value.startsWith('var(')
+    ? getComputedStyle(document.documentElement).getPropertyValue(value.slice(4, -1)).trim()
+    : value
+
 function createLabel(text, color, fontFamily, align) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 96
   const ctx = canvas.getContext('2d')
-  ctx.font = `500 54px ${fontFamily}`
+  ctx.font = `600 54px ${fontFamily}`
   ctx.fillStyle = color
   ctx.textAlign = align
   ctx.textBaseline = 'middle'
@@ -40,19 +45,19 @@ function createLabel(text, color, fontFamily, align) {
 
 /**
  * One block per competitor and month, as tall as its number of changes.
- * rows: [{ name, counts: [number] }], months: [{ short }]
+ * rows: [{ name, colour, counts: [number] }], months: [{ short }]
  * onHover: ({ row, month } | null) => void
  */
 export function createActivityBlocks(canvas, { rows, months, fontFamily, onHover }) {
-  // Slightly off the text colour, so the light still shapes each side.
-  const block = new Color(themeColor('ink')).lerp(new Color(themeColor('paper')), 0.14)
-  const mark = new Color(themeColor('mark'))
   const flat = new Color(themeColor('line'))
   const muted = themeColor('muted')
   const max = Math.max(1, ...rows.flatMap((row) => row.counts))
   const left = (-(months.length - 1) * STEP) / 2
   const back = (-(rows.length - 1) * STEP) / 2
 
+  // Stood on end, so the blocks keep round corners at any height.
+  const footprint = roundedSlab(BLOCK, BLOCK, 1, 0.2).rotateX(-Math.PI / 2)
+  footprint.clearGroups()
   const blocks = []
   let hovered = null
 
@@ -72,35 +77,49 @@ export function createActivityBlocks(canvas, { rows, months, fontFamily, onHover
         state.wait += dt
         if (state.wait > delay) state.grown = ease(state.grown, 1, dt, 5)
         mesh.scale.y = Math.max(0.001, height * state.grown)
-        mesh.position.y = mesh.scale.y / 2 - 0.8
-        const color = mesh === hovered ? mark : mesh.userData.count ? block : flat
-        mesh.material.color.lerp(color, 1 - Math.exp(-14 * dt))
+        const isHovered = mesh === hovered
+        state.lift = ease(state.lift, isHovered ? 1 : 0, dt, 12)
+        mesh.scale.x = mesh.scale.z = 1 + state.lift * 0.14
+        mesh.position.y = mesh.scale.y / 2 - 0.8 + state.lift * 0.12
+        mesh.material.emissiveIntensity = state.lift * 0.35
       }
     },
+    follow: 0.1,
+    shadows: true,
     onPoint: hover,
     onTap: hover,
   })
 
-  stage.scene.add(new AmbientLight(0xffffff, 2.1))
-  const sun = new DirectionalLight(0xffffff, 2.2)
+  const sun = new DirectionalLight(0xffffff, 2.4)
   sun.position.set(-3, 6, 5)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1024, 1024)
+  sun.shadow.normalBias = 0.03
+  stage.scene.environmentIntensity = 0.4
   stage.scene.add(sun)
 
   rows.forEach((row, rowIndex) => {
+    const colour = resolveColour(row.colour)
     const z = back + rowIndex * STEP
     row.counts.forEach((count, monthIndex) => {
       const mesh = new Mesh(
-        new BoxGeometry(BLOCK, 1, BLOCK),
-        new MeshLambertMaterial({ color: count ? block : flat })
+        footprint,
+        new MeshStandardMaterial({
+          color: count ? colour : flat,
+          emissive: colour,
+          emissiveIntensity: 0,
+          roughness: 0.3,
+        })
       )
       mesh.position.set(left + monthIndex * STEP, 0, z)
+      mesh.castShadow = mesh.receiveShadow = true
       mesh.userData = { pick: true, row: rowIndex, month: monthIndex, count }
       stage.root.add(mesh)
       blocks.push({
         mesh,
         height: count ? (count / max) * MAX_HEIGHT : 0.05,
         delay: (rowIndex + monthIndex) * 0.05,
-        state: { wait: 0, grown: 0 },
+        state: { wait: 0, grown: 0, lift: 0 },
       })
     })
 

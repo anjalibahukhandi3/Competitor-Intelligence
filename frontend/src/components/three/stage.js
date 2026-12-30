@@ -1,20 +1,21 @@
 import {
   Group,
+  PCFSoftShadowMap,
+  PMREMGenerator,
   PerspectiveCamera,
   Raycaster,
   Scene,
   Vector2,
   WebGLRenderer,
 } from 'three'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { prefersReducedMotion } from '@/utils/motion'
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
 /** Moves a value towards its target at the same speed on any frame rate. */
 export const ease = (current, target, dt, speed = 7) =>
   current + (target - current) * (1 - Math.exp(-speed * dt))
-
-export const prefersReducedMotion = () =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** Reads a colour token from globals.css, e.g. themeColor('ink'). */
 export const themeColor = (name) =>
@@ -32,24 +33,38 @@ export const themeColor = (name) =>
  *
  * rest:     { yaw, pitch } the angle it returns to when let go
  * width:    scene units that must fit across, so narrow canvases move back
- * onFrame:  (dt) => void, dt in seconds
- * onPoint:  (object | null, event) => void, the object under the pointer
+ * follow:   how far, in radians, it turns towards the pointer anywhere on the page
+ * camera:   an own camera, which onResize(width, height) then has to fit
+ * shadows:  true to draw shadows
+ * onFrame:  (dt, time) => void, in seconds
+ * onPoint:  (object | null, instanceId) => void, the object under the pointer
  * onTap:    (object | null) => void
  */
-export function createStage(canvas, { rest, width, height, sway = 0, onFrame, onPoint, onTap }) {
+export function createStage(canvas, options) {
+  const { rest, width, height, sway = 0, follow = 0, shadows = false } = options
+  const { onResize, onFrame, onPoint, onTap } = options
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 
+  renderer.shadowMap.enabled = shadows
+  renderer.shadowMap.type = PCFSoftShadowMap
+
   const scene = new Scene()
   const root = new Group()
+  // A plain lit room, so glossy materials have something to reflect.
+  const generator = new PMREMGenerator(renderer)
+  const reflections = generator.fromScene(new RoomEnvironment(), 0.04)
+  scene.environment = reflections.texture
+  generator.dispose()
   scene.add(root)
 
-  const camera = new PerspectiveCamera(30, 1, 0.1, 100)
+  const camera = options.camera ?? new PerspectiveCamera(30, 1, 0.1, 100)
   const raycaster = new Raycaster()
   const reducedMotion = prefersReducedMotion()
 
   const turn = { yaw: rest.yaw, pitch: rest.pitch }
   const drag = { active: false, moved: false, x: 0, y: 0, yaw: 0, pitch: 0 }
+  const gaze = { x: 0, y: 0 }
   let frame = 0
   let last = 0
   let time = 0
@@ -62,11 +77,11 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
     time += dt
 
     const idle = reducedMotion ? 0 : Math.sin(time * 0.6) * sway
-    turn.yaw = ease(turn.yaw, rest.yaw + drag.yaw + idle, dt, 8)
-    turn.pitch = ease(turn.pitch, rest.pitch + drag.pitch, dt, 8)
+    turn.yaw = ease(turn.yaw, rest.yaw + drag.yaw + idle + gaze.x * follow, dt, 8)
+    turn.pitch = ease(turn.pitch, rest.pitch + drag.pitch + gaze.y * follow * 0.6, dt, 8)
     root.rotation.set(turn.pitch, turn.yaw, 0)
 
-    onFrame?.(dt)
+    onFrame?.(dt, reducedMotion ? 0 : time)
     renderer.render(scene, camera)
     if (!reducedMotion) request()
   }
@@ -79,10 +94,14 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
     const { clientWidth: w, clientHeight: h } = canvas
     if (!w || !h) return
     renderer.setSize(w, h, false)
-    camera.aspect = w / h
-    const halfTan = Math.tan((camera.fov * Math.PI) / 360)
-    camera.position.z = Math.max(height / 2 / halfTan, width / 2 / (halfTan * camera.aspect))
-    camera.updateProjectionMatrix()
+    if (onResize) {
+      onResize(w, h)
+    } else {
+      camera.aspect = w / h
+      const halfTan = Math.tan((camera.fov * Math.PI) / 360)
+      camera.position.z = Math.max(height / 2 / halfTan, width / 2 / (halfTan * camera.aspect))
+      camera.updateProjectionMatrix()
+    }
     request()
   }
 
@@ -94,7 +113,6 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
     )
     raycaster.setFromCamera(point, camera)
     return raycaster.intersectObjects(root.children, true).find((hit) => hit.object.userData.pick)
-      ?.object ?? null
   }
 
   const handleDown = (event) => {
@@ -109,18 +127,24 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
       drag.yaw = clamp(dx * 0.008, -1.1, 1.1)
       drag.pitch = clamp(dy * 0.005, -0.45, 0.45)
     } else {
-      onPoint?.(pick(event), event)
+      const hit = pick(event)
+      onPoint?.(hit?.object ?? null, hit?.instanceId)
     }
     request()
   }
   const handleUp = (event) => {
-    if (drag.active && !drag.moved && event.type === 'pointerup') onTap?.(pick(event))
+    if (drag.active && !drag.moved && event.type === 'pointerup') onTap?.(pick(event)?.object ?? null)
     Object.assign(drag, { active: false, yaw: 0, pitch: 0 })
     request()
   }
   const handleLeave = () => {
     onPoint?.(null)
     request()
+  }
+
+  const handleGaze = (event) => {
+    gaze.x = (event.clientX / window.innerWidth) * 2 - 1
+    gaze.y = (event.clientY / window.innerHeight) * 2 - 1
   }
 
   const listeners = {
@@ -132,6 +156,7 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
   }
   for (const [type, handler] of Object.entries(listeners)) canvas.addEventListener(type, handler)
   document.addEventListener('visibilitychange', request)
+  if (follow && !reducedMotion) window.addEventListener('pointermove', handleGaze)
 
   const resizeObserver = new ResizeObserver(resize)
   resizeObserver.observe(canvas)
@@ -144,6 +169,7 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
   return {
     scene,
     root,
+    camera,
     request,
     dispose() {
       cancelAnimationFrame(frame)
@@ -151,6 +177,7 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
       resizeObserver.disconnect()
       visibilityObserver.disconnect()
       document.removeEventListener('visibilitychange', request)
+      window.removeEventListener('pointermove', handleGaze)
       for (const [type, handler] of Object.entries(listeners)) {
         canvas.removeEventListener(type, handler)
       }
@@ -161,6 +188,7 @@ export function createStage(canvas, { rest, width, height, sway = 0, onFrame, on
           material.dispose()
         }
       })
+      reflections.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
     },

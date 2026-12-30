@@ -1,6 +1,7 @@
 import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
-import { formatDate, stripProtocol } from '@/utils/helpers'
+import { CHECK_INTERVALS } from '@/utils/constants'
+import { formatDate, formatDateTime, stripProtocol } from '@/utils/helpers'
 
 export default function CompetitorViewModal({
   isOpen,
@@ -9,6 +10,7 @@ export default function CompetitorViewModal({
   onEdit,
   onGenerateReport,
   onMonitorNow,
+  onWatch,
 }) {
   if (!competitor) return null
 
@@ -18,6 +20,10 @@ export default function CompetitorViewModal({
     ['Added', formatDate(competitor.created_at)],
     ['Monitoring', competitor.is_active !== false ? 'Active' : 'Paused'],
   ]
+
+  const interval = CHECK_INTERVALS.find(({ hours }) => hours === competitor.check_every_hours)
+  if (interval) details.push(['Checked', interval.label])
+  if (competitor.last_checked_at) details.push(['Last check', formatDateTime(competitor.last_checked_at)])
 
   const closeThen = (action) => () => {
     onClose()
@@ -36,9 +42,9 @@ export default function CompetitorViewModal({
       }
       maxWidth="max-w-xl"
     >
-      <dl className="grid grid-cols-2 gap-x-8 border-t border-line">
+      <dl className="grid grid-cols-2 gap-x-8 gap-y-4 rounded-control bg-panel p-5">
         {details.map(([label, value]) => (
-          <div key={label} className="border-b border-line py-3">
+          <div key={label}>
             <dt className="text-sm text-muted">{label}</dt>
             <dd>{value}</dd>
           </div>
@@ -56,6 +62,9 @@ export default function CompetitorViewModal({
         <Button onClick={closeThen(onGenerateReport)}>Generate report</Button>
         <Button variant="secondary" onClick={closeThen(onMonitorNow)}>
           Check for changes now
+        </Button>
+        <Button variant="secondary" onClick={closeThen(onWatch)}>
+          Choose what to watch
         </Button>
         <Button variant="secondary" onClick={closeThen(onEdit)}>
           Edit

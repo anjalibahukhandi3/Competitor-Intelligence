@@ -73,7 +73,7 @@ export default function ReportViewModal({ isOpen, onClose, reportId, competitorN
         <p className="py-8 text-muted">This report could not be loaded.</p>
       ) : (
         <div className="space-y-8">
-          <div className="flex items-center justify-between gap-4 border-y border-line py-3">
+          <div className="flex items-center justify-between gap-4 rounded-control bg-panel px-4 py-3">
             <ReportStatus status={report.status} />
             {report.status === 'completed' && (
               <Button
@@ -100,8 +100,8 @@ export default function ReportViewModal({ isOpen, onClose, reportId, competitorN
             <div className="grid gap-x-10 gap-y-7 sm:grid-cols-2">
               {swot.map(([key, label]) => (
                 <section key={key}>
-                  <h3 className="border-b border-ink pb-1.5">{label}</h3>
-                  <ul className="mt-3 list-disc space-y-1.5 pl-4 marker:text-muted">
+                  <h3>{label}</h3>
+                  <ul className="mt-2 list-disc space-y-1.5 pl-4 marker:text-muted">
                     {toLines(report[key]).map((line, index) => (
                       <li key={index}>{line}</li>
                     ))}
@@ -113,8 +113,8 @@ export default function ReportViewModal({ isOpen, onClose, reportId, competitorN
 
           {analysis.map(([key, label]) => (
             <section key={key}>
-              <h3 className="border-b border-ink pb-1.5">{label}</h3>
-              <p className="mt-3 max-w-prose whitespace-pre-line">{report[key]}</p>
+              <h3>{label}</h3>
+              <p className="mt-2 max-w-prose whitespace-pre-line">{report[key]}</p>
             </section>
           ))}
         </div>

@@ -6,8 +6,8 @@ export default function ErrorComponent({
   onRetry,
 }) {
   return (
-    <div role="alert" className="border border-danger px-6 py-8 sm:px-10">
-      <h3 className="text-lg text-danger">{title}</h3>
+    <div role="alert" className="surface sm:p-10">
+      <h3 className="text-2xl text-danger">{title}</h3>
       <p className="mt-2 max-w-prose">{message}</p>
       {onRetry && (
         <Button variant="secondary" className="mt-6" onClick={onRetry}>

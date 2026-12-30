@@ -44,7 +44,7 @@ export default function Menu({ label, trigger, triggerClassName = '', children }
         {trigger}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-52 rounded-[3px] border border-edge bg-paper py-1.5 shadow-lg">
+        <div className="absolute right-0 z-30 mt-1 w-52 pop rounded-control bg-ground p-2 shadow-xl ring-1 ring-line">
           {children(() => setOpen(false))}
         </div>
       )}

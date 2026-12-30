@@ -12,24 +12,31 @@ export default function CompetitorRow({
   onDelete,
   onGenerateReport,
   onMonitorNow,
+  onWatch,
+  onToggleOwn,
+  onToggleActive,
 }) {
+  const isActive = competitor.is_active !== false
   const actions = [
     ['View', onView],
     ['Edit', onEdit],
     ['Generate report', onGenerateReport],
     ['Check for changes now', onMonitorNow],
+    ['Choose what to watch', onWatch],
+    [isActive ? 'Pause checks' : 'Resume checks', onToggleActive],
+    [competitor.is_own_company ? 'This is not my company' : 'This is my company', onToggleOwn],
   ]
-  const isActive = competitor.is_active !== false
 
   return (
     <li
-      className={`relative grid gap-x-5 gap-y-1 border-b border-line py-4 pr-12 md:items-center md:pr-0 ${COMPETITOR_COLUMNS}`}
+      className={`row group relative grid gap-x-5 gap-y-1 pr-12 md:first:pt-4 md:items-center md:pr-0 ${COMPETITOR_COLUMNS}`}
     >
       <div>
         <h3 className="text-base">
           <button type="button" onClick={() => onView(competitor)} className="text-left hover:underline">
             {competitor.company_name}
           </button>
+          {competitor.is_own_company && <span className="marked ml-2 text-xs font-semibold">You</span>}
         </h3>
         <a
           href={competitor.website}
@@ -49,11 +56,11 @@ export default function CompetitorRow({
       </p>
       <p className={`text-sm ${isActive ? '' : 'text-muted'}`}>{isActive ? 'Active' : 'Paused'}</p>
 
-      <div className="absolute right-0 top-3 md:static">
+      <div className="absolute right-0 top-3 group-first:-top-1 md:static">
         <Menu
           label={`Actions for ${competitor.company_name}`}
           trigger={<MoreHorizontal className="h-5 w-5" />}
-          triggerClassName="rounded-[3px] p-2.5 text-muted hover:bg-panel hover:text-ink"
+          triggerClassName="rounded-control p-2.5 text-muted hover:bg-panel hover:text-ink"
         >
           {(close) => (
             <>
@@ -72,7 +79,7 @@ export default function CompetitorRow({
               ))}
               <button
                 type="button"
-                className="menu-item mt-1.5 border-t border-line text-danger"
+                className="menu-item text-danger"
                 onClick={() => {
                   close()
                   onDelete(competitor)

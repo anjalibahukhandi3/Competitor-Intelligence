@@ -50,8 +50,8 @@ export default function TryIt() {
   const update = (patch) => setPage((current) => ({ ...current, ...patch }))
 
   return (
-    <div className="grid gap-x-16 gap-y-10 lg:grid-cols-2">
-      <div className="space-y-6">
+    <div className="grid gap-5 lg:grid-cols-2">
+      <div className="surface space-y-6 sm:p-8">
         <InputField
           label="Headline"
           value={page.headline}
@@ -67,7 +67,7 @@ export default function TryIt() {
               max="79"
               value={page.price}
               onChange={(e) => update({ price: Number(e.target.value) })}
-              className="h-8 w-full cursor-pointer accent-ink"
+              className="h-8 w-full cursor-pointer accent-key"
             />
           )}
         </Field>
@@ -76,7 +76,7 @@ export default function TryIt() {
             type="checkbox"
             checked={page.hasFreePlan}
             onChange={(e) => update({ hasFreePlan: e.target.checked })}
-            className="h-5 w-5 accent-ink"
+            className="h-5 w-5 accent-key"
           />
           Offer a free plan
         </label>
@@ -85,12 +85,14 @@ export default function TryIt() {
         </Button>
       </div>
 
-      <div aria-live="polite" className="min-h-[19rem] border-t border-ink">
+      <div aria-live="polite" className="surface min-h-[19rem] sm:p-8">
         {changes.length === 0 ? (
-          <p className="py-5 text-muted">Nothing changed. Edit the page to see an entry appear here.</p>
+          <p className="text-muted">Nothing changed. Edit the page to see an entry appear here.</p>
         ) : (
           changes.map((change) => (
-            <ChangeEntry key={`${change.category}-${Boolean(change.added_content)}`} change={change} competitorName="Your test page" when="Now" />
+            <div key={`${change.category}-${Boolean(change.added_content)}`} className="pop row">
+              <ChangeEntry change={change} competitorName="Your test page" when="Now" />
+            </div>
           ))
         )}
       </div>

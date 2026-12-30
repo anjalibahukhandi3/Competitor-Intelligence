@@ -11,6 +11,7 @@ module.exports = {
     extend: {
       // Values live in globals.css, once for light and once for dark.
       colors: {
+        ground: token('ground'),
         paper: token('paper'),
         panel: token('panel'),
         ink: token('ink'),
@@ -20,9 +21,18 @@ module.exports = {
         mark: token('mark'),
         'mark-ink': token('mark-ink'),
         danger: token('danger'),
+        key: token('key'),
+        'key-deep': token('key-deep'),
+        'on-key': token('on-key'),
+        stage: token('stage'),
+      },
+      borderRadius: {
+        sheet: '14px',
+        control: '9px',
       },
       fontFamily: {
-        sans: ['var(--font-schibsted)', 'Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'],
+        display: ['var(--font-archivo)', 'Arial', 'sans-serif'],
+        sans: ['var(--font-figtree)', 'Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'],
       },
     },
   },

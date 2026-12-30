@@ -6,10 +6,17 @@ import { ThemeProvider } from '@/contexts/ThemeContext'
 import { APP_NAME, STORAGE_KEYS } from '@/utils/constants'
 
 // Bundled with the app so builds need no network access to a font service.
-const schibsted = localFont({
-  src: './fonts/schibsted-grotesk-latin.woff2',
-  weight: '400 900',
-  variable: '--font-schibsted',
+const archivo = localFont({
+  src: './fonts/archivo-latin.woff2',
+  weight: '100 900',
+  declarations: [{ prop: 'font-stretch', value: '62% 125%' }],
+  variable: '--font-archivo',
+  display: 'swap',
+})
+const figtree = localFont({
+  src: './fonts/figtree-latin.woff2',
+  weight: '300 900',
+  variable: '--font-figtree',
   display: 'swap',
 })
 
@@ -27,7 +34,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" data-scroll-behavior="smooth" className={schibsted.variable} suppressHydrationWarning>
+    <html lang="en" data-scroll-behavior="smooth" className={`${archivo.variable} ${figtree.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: APPLY_THEME }} />
       </head>
@@ -42,8 +49,8 @@ export default function RootLayout({ children }) {
                 style: {
                   background: 'rgb(var(--ink))',
                   color: 'rgb(var(--paper))',
-                  borderRadius: '3px',
-                  fontSize: '14px',
+                  borderRadius: '9px',
+                  fontWeight: 600,
                 },
               }}
             />

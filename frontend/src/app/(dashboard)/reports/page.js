@@ -113,7 +113,7 @@ export default function ReportsPage() {
           action={<Button onClick={() => setIsTriggerModalOpen(true)}>Generate a report</Button>}
         />
       ) : (
-        <ul className="border-t border-ink">
+        <ul className="surface">
           {visibleReports.map((report) => (
             <ReportRow
               key={report.id}

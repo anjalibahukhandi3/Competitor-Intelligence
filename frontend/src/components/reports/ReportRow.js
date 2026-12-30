@@ -4,7 +4,7 @@ import { formatDate } from '@/utils/helpers'
 
 export default function ReportRow({ report, onView, onDownload, downloading }) {
   return (
-    <li className="grid gap-x-6 gap-y-3 border-b border-line py-4 md:grid-cols-[minmax(0,1fr)_9rem_9.5rem] md:items-center">
+    <li className="row grid gap-x-6 gap-y-3 md:grid-cols-[minmax(0,1fr)_9rem_9.5rem] md:items-center">
       <div>
         <h3 className="text-base">
           <button type="button" onClick={() => onView(report)} className="text-left hover:underline">

@@ -5,28 +5,54 @@
 @layer base {
   :root {
     color-scheme: light;
+    --ground: 246 247 251;
     --paper: 255 255 255;
-    --panel: 243 244 244;
-    --ink: 23 25 28;
-    --muted: 91 97 105;
-    --line: 220 223 225;
-    --edge: 140 146 152;
-    --mark: 255 226 82;
-    --mark-ink: 23 25 28;
-    --danger: 180 35 24;
+    --panel: 234 238 250;
+    --ink: 16 23 46;
+    --muted: 84 92 120;
+    --line: 223 227 239;
+    --edge: 126 135 165;
+    /* The blue, for the thing to press, the place you are and the 3D panels. */
+    --key: 31 63 214;
+    --key-deep: 22 45 160;
+    --on-key: 255 255 255;
+    --stage: 25 52 184;
+    --mark: 203 243 226;
+    --mark-ink: 16 23 46;
+    --danger: 180 48 18;
+    /* Lines in charts, in fixed order. Checked for colour blindness as a set. */
+    --chart-1: #3557e6;
+    --chart-2: #f2601d;
+    --chart-3: #00a884;
+    --chart-4: #e39a00;
+    --chart-5: #e0559f;
+    --chart-6: #1f8a34;
+    --chart-7: #8b62f0;
+    --chart-8: #e2413f;
   }
 
   .dark {
     color-scheme: dark;
-    --paper: 24 26 28;
-    --panel: 34 37 40;
-    --ink: 236 238 239;
-    --muted: 163 170 176;
-    --line: 56 61 65;
-    --edge: 118 125 131;
-    --mark: 240 208 62;
-    --mark-ink: 23 25 28;
-    --danger: 255 143 130;
+    --ground: 11 15 32;
+    --paper: 19 25 50;
+    --panel: 32 40 74;
+    --ink: 234 238 250;
+    --muted: 160 170 202;
+    --line: 41 50 86;
+    --edge: 104 115 160;
+    --key: 74 104 240;
+    --key-deep: 22 45 160;
+    --stage: 20 34 104;
+    --mark: 46 190 148;
+    --danger: 255 146 116;
+    --chart-1: #5b74ff;
+    --chart-2: #ea6420;
+    --chart-3: #00a888;
+    --chart-4: #d28e05;
+    --chart-5: #e24d8b;
+    --chart-6: #0aac23;
+    --chart-7: #a184f5;
+    --chart-8: #eb6263;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -36,35 +62,133 @@
   }
 
   body {
-    @apply bg-paper font-sans text-[15px] leading-normal text-ink antialiased;
+    @apply bg-ground font-sans text-base leading-normal text-ink antialiased;
   }
 
   h1, h2, h3 {
-    @apply font-semibold leading-tight;
+    @apply font-display font-semibold leading-tight tracking-[-0.022em];
+  }
+
+  h1, h2, h3 {
     text-wrap: balance;
   }
 
+  h1, h2 {
+    font-stretch: 104%;
+  }
+
   :focus-visible {
-    outline: 2px solid rgb(var(--ink));
-    outline-offset: 2px;
+    outline: 3px solid rgb(var(--ink));
+    outline-offset: 3px;
+  }
+
+  .stage :focus-visible {
+    outline-color: #fff;
   }
 }
 
 @layer components {
+  /* A sheet with a hairline edge, to group things on the page background. */
+  .surface {
+    @apply rounded-sheet border border-line bg-paper px-5 py-5 sm:px-6;
+  }
+
+  /* The main colour, for the one thing to press or the place you are. */
+  .brand {
+    @apply bg-key text-on-key;
+  }
+
+  /* A panel in full colour. Text on it is white in both themes. */
+  .stage {
+    @apply rounded-sheet bg-stage text-white;
+  }
+
+  /* The line to travel along in time, on a stage. */
+  .time-travel {
+    @apply block h-8 w-full cursor-pointer appearance-none bg-transparent;
+  }
+
+  .time-travel::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(#fff, #fff) no-repeat 0 0 / calc(12px + var(--share) * (100% - 24px)) 100%, rgb(255 255 255 / 0.35);
+  }
+
+  .time-travel::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: rgb(255 255 255 / 0.35);
+  }
+
+  .time-travel::-moz-range-progress {
+    height: 4px;
+    border-radius: 4px;
+    background: #fff;
+  }
+
+  .time-travel::-webkit-slider-thumb {
+    appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -10px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.15s;
+  }
+
+  .time-travel::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .time-travel:hover::-webkit-slider-thumb {
+    transform: scale(1.15);
+  }
+
+  .press {
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s;
+  }
+
+  .press:active {
+    transform: scale(0.97);
+  }
+
+  /* The parts of an app screen arrive one after another. */
+  .page > :not(.fixed) {
+    animation: rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  .page > :nth-child(2) { animation-delay: 0.07s; }
+  .page > :nth-child(3) { animation-delay: 0.14s; }
+  .page > :nth-child(n + 4) { animation-delay: 0.21s; }
+
+  .pop {
+    animation: pop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  /* One row of a list inside a surface. */
+  .row {
+    @apply border-b border-line py-4 first:pt-0 last:border-0 last:pb-0;
+  }
+
   /* The highlighter. Marks what is new or current, and nothing else. */
   .marked {
     @apply bg-mark text-mark-ink;
-    padding: 0.06em 0.28em;
+    padding: 0.06em 0.4em;
+    border-radius: 0.4em;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
   }
 
   .field {
-    @apply w-full rounded-[3px] border border-edge bg-paper px-3 py-2 text-base text-ink placeholder:text-muted disabled:opacity-60 sm:text-[15px];
+    @apply w-full rounded-control border border-edge bg-paper px-3.5 py-2 text-base text-ink placeholder:text-muted disabled:opacity-60;
   }
 
   .field:focus {
-    outline: 2px solid rgb(var(--ink));
+    outline: 2px solid rgb(var(--key));
     outline-offset: -1px;
   }
 
@@ -77,23 +201,13 @@
   }
 
   .menu-item {
-    @apply block w-full px-4 py-2 text-left text-sm hover:bg-panel focus-visible:bg-panel;
+    @apply block w-full rounded-[10px] px-3 py-2 text-left font-medium hover:bg-panel focus-visible:bg-panel;
   }
 
   /* Highlight drawn from left to right, as with a pen. */
   .sweep {
     background: linear-gradient(rgb(var(--mark)), rgb(var(--mark))) no-repeat 0 0 / 100% 100%;
     animation: sweep 0.6s 0.15s cubic-bezier(0.3, 0, 0.2, 1) backwards;
-  }
-
-  /* The same pen stroke, drawn when its group is hovered. */
-  .pen {
-    @apply px-1 -ml-1 transition-[background-size,color] duration-300 group-hover:text-mark-ink;
-    background: linear-gradient(rgb(var(--mark)), rgb(var(--mark))) no-repeat 0 0 / 0 100%;
-  }
-
-  .group:hover .pen {
-    background-size: 100% 100%;
   }
 
   .grow-x {
@@ -117,7 +231,21 @@
 
   /* Rows on lists that behave like tables from the md breakpoint up. */
   .row-head {
-    @apply hidden border-b border-ink pb-2 text-[13px] text-muted md:grid;
+    @apply hidden border-b border-line pb-3 text-[13px] text-muted md:grid;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(10px);
   }
 }
 

@@ -167,3 +167,10 @@ export const alertsApi = {
     return result({})
   }
 }
+
+let profile = {id:'demo', email:'demo@example.com', first_name:'Demo', last_name:'Visitor', company:'Example Ltd'}
+export const authApi = {
+  getProfile:async () => result(profile),
+  updateProfile:async changes => result(profile = {...profile, ...changes}),
+  changePassword:async () => {}
+}

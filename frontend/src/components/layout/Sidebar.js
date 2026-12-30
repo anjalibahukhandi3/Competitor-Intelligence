@@ -3,23 +3,39 @@
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X } from 'lucide-react'
-import toast from 'react-hot-toast'
+import {
+  Bell,
+  ChartColumn,
+  ChartLine,
+  FileText,
+  House,
+  MessageCircleQuestion,
+  Radar,
+  Scale,
+  Settings,
+  Store,
+  X,
+} from 'lucide-react'
 import Wordmark from './Wordmark'
+import { SUPPORT_EMAIL } from '@/utils/constants'
 
 const NAVIGATION = [
-  { name: 'Dashboard', href: '/dashboard' },
-  { name: 'Competitors', href: '/competitors' },
-  { name: 'Monitoring', href: '/monitoring' },
-  { name: 'Reports', href: '/reports' },
-  { name: 'Analytics', href: '/analytics' },
-  { name: 'Settings', href: '/settings' },
+  { name: 'Dashboard', href: '/dashboard', Icon: House },
+  { name: 'Competitors', href: '/competitors', Icon: Store },
+  { name: 'Monitoring', href: '/monitoring', Icon: Radar },
+  { name: 'Compare', href: '/compare', Icon: Scale },
+  { name: 'Price history', href: '/prices', Icon: ChartLine },
+  { name: 'Ask your data', href: '/ask', Icon: MessageCircleQuestion },
+  { name: 'Reports', href: '/reports', Icon: FileText },
+  { name: 'Analytics', href: '/analytics', Icon: ChartColumn },
+  { name: 'Alerts', href: '/alerts', Icon: Bell },
+  { name: 'Settings', href: '/settings', Icon: Settings },
 ]
 
 export default function Sidebar({ isOpen, onClose }) {
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-56 border-r border-line bg-paper lg:block">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-line bg-paper lg:block">
         <SidebarContent />
       </aside>
 
@@ -67,9 +83,9 @@ function SidebarContent({ onNavigate }) {
         <Wordmark href="/dashboard" />
       </div>
 
-      <nav className="mt-9 flex-1" aria-label="Main">
-        <ul>
-          {NAVIGATION.map(({ name, href }) => {
+      <nav className="-mx-3 mt-8 min-h-0 flex-1 overflow-y-auto" aria-label="Main">
+        <ul className="space-y-0.5">
+          {NAVIGATION.map(({ name, href, Icon }) => {
             const isActive = pathname.startsWith(href)
             return (
               <li key={href}>
@@ -77,9 +93,19 @@ function SidebarContent({ onNavigate }) {
                   href={href}
                   onClick={onNavigate}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`block py-2 ${isActive ? 'font-semibold' : 'text-muted hover:text-ink'}`}
+                  className={`group relative flex items-center gap-3 rounded-control px-3 py-2 text-[15px] font-medium transition-colors ${
+                    isActive ? 'text-key dark:text-ink' : 'text-muted hover:text-ink'
+                  }`}
                 >
-                  <span className={isActive ? 'marked' : ''}>{name}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId={onNavigate ? 'menu-current' : 'sidebar-current'}
+                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                      className="absolute inset-0 rounded-control bg-panel"
+                    />
+                  )}
+                  <Icon aria-hidden="true" className="relative h-5 w-5" />
+                  <span className="relative">{name}</span>
                 </Link>
               </li>
             )
@@ -87,13 +113,11 @@ function SidebarContent({ onNavigate }) {
         </ul>
       </nav>
 
-      <button
-        type="button"
-        onClick={() => toast('The support contact form is not available yet.')}
-        className="self-start py-2 text-sm text-muted hover:text-ink"
-      >
-        Contact support
-      </button>
+      {SUPPORT_EMAIL && (
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="self-start py-2 text-sm text-muted hover:text-ink">
+          Contact support
+        </a>
+      )}
     </div>
   )
 }

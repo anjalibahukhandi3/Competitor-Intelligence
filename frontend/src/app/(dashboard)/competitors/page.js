@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import CompetitorModal from '@/components/competitors/CompetitorModal'
 import CompetitorRow, { COMPETITOR_COLUMNS } from '@/components/competitors/CompetitorRow'
 import CompetitorViewModal from '@/components/competitors/CompetitorViewModal'
+import WatchModal from '@/components/competitors/WatchModal'
 import Button from '@/components/ui/Button'
 import ConfirmModal from '@/components/ui/ConfirmModal'
 import EmptyState from '@/components/ui/EmptyState'
@@ -39,6 +40,8 @@ function CompetitorsView() {
   const [editingCompetitor, setEditingCompetitor] = useState(null)
 
   const [viewingCompetitor, setViewingCompetitor] = useState(null)
+
+  const [watchingCompetitor, setWatchingCompetitor] = useState(null)
 
   const [deletingCompetitor, setDeletingCompetitor] = useState(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
@@ -117,6 +120,36 @@ function CompetitorsView() {
     }
   }
 
+  const handleToggleOwn = async (competitor) => {
+    try {
+      const isOwn = !competitor.is_own_company
+      await competitorsApi.update(competitor.id, { is_own_company: isOwn })
+      toast.success(
+        isOwn
+          ? `${competitor.company_name} is now your company in comparisons`
+          : `${competitor.company_name} is a competitor again`
+      )
+      fetchCompetitors()
+    } catch (err) {
+      console.error('Failed to mark own company:', err)
+    }
+  }
+
+  const handleToggleActive = async (competitor) => {
+    try {
+      const isActive = competitor.is_active === false
+      await competitorsApi.update(competitor.id, { is_active: isActive })
+      toast.success(
+        isActive
+          ? `${competitor.company_name} is checked again`
+          : `${competitor.company_name} is paused and will not be checked`
+      )
+      fetchCompetitors()
+    } catch (err) {
+      console.error('Failed to pause or resume:', err)
+    }
+  }
+
   // Filter competitors by search query
   const filteredCompetitors = competitors.filter((c) => {
     if (!searchQuery.trim()) return true
@@ -189,7 +222,7 @@ function CompetitorsView() {
           }
         />
       ) : (
-        <>
+        <div className="surface">
           <div className={`row-head gap-x-5 ${COMPETITOR_COLUMNS}`} aria-hidden="true">
             <span>Company</span>
             <span>Industry</span>
@@ -197,7 +230,7 @@ function CompetitorsView() {
             <span>Added</span>
             <span>Status</span>
           </div>
-          <ul className="border-t border-ink md:border-t-0">
+          <ul>
             {filteredCompetitors.map((competitor) => (
               <CompetitorRow
                 key={competitor.id}
@@ -207,10 +240,13 @@ function CompetitorsView() {
                 onDelete={setDeletingCompetitor}
                 onGenerateReport={handleGenerateReport}
                 onMonitorNow={handleMonitorNow}
+                onWatch={setWatchingCompetitor}
+                onToggleOwn={handleToggleOwn}
+                onToggleActive={handleToggleActive}
               />
             ))}
           </ul>
-        </>
+        </div>
       )}
 
       <CompetitorModal
@@ -226,6 +262,12 @@ function CompetitorsView() {
         onEdit={handleOpenEditModal}
         onGenerateReport={handleGenerateReport}
         onMonitorNow={handleMonitorNow}
+        onWatch={setWatchingCompetitor}
+      />
+      <WatchModal
+        competitor={watchingCompetitor}
+        onClose={() => setWatchingCompetitor(null)}
+        onSuccess={fetchCompetitors}
       />
       <ConfirmModal
         isOpen={Boolean(deletingCompetitor)}

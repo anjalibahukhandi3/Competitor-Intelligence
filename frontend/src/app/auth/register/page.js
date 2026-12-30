@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import { useAuth } from '@/contexts/AuthContext'
-import { EMAIL_PATTERN } from '@/utils/constants'
+import { COMPANY_LIMIT, EMAIL_PATTERN, NAME_LIMIT, PASSWORD_HINT, PASSWORD_RULES } from '@/utils/constants'
 import Button from '@/components/ui/Button'
 import InputField from '@/components/forms/InputField'
 
@@ -37,9 +37,13 @@ export default function RegisterPage() {
     setIsLoading(true)
     
     try {
-      // The API currently stores email and password only. Keep the additional
-      // onboarding fields local until the user model supports them.
-      const registerData = { email: data.email, password: data.password }
+      const registerData = {
+        email: data.email,
+        password: data.password,
+        first_name: data.first_name.trim(),
+        last_name: data.last_name.trim(),
+        company: data.company.trim() || undefined,
+      }
       
       const result = await authRegister(registerData)
       
@@ -75,6 +79,7 @@ export default function RegisterPage() {
             {...register('first_name', {
               required: 'First name is required',
               minLength: { value: 2, message: 'Use at least 2 characters' },
+              maxLength: NAME_LIMIT,
             })}
           />
           <InputField
@@ -84,6 +89,7 @@ export default function RegisterPage() {
             {...register('last_name', {
               required: 'Last name is required',
               minLength: { value: 2, message: 'Use at least 2 characters' },
+              maxLength: NAME_LIMIT,
             })}
           />
         </div>
@@ -102,21 +108,17 @@ export default function RegisterPage() {
           autoComplete="organization"
           required={false}
           error={errors.company?.message}
-          {...register('company')}
+          {...register('company', { maxLength: COMPANY_LIMIT })}
         />
         <InputField
           label="Password"
           type="password"
           autoComplete="new-password"
-          hint="At least 8 characters, with upper and lower case letters and a number."
+          hint={PASSWORD_HINT}
           error={errors.password?.message}
           {...register('password', {
             required: 'Password is required',
-            minLength: { value: 8, message: 'Password must be at least 8 characters' },
-            pattern: {
-              value: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/,
-              message: 'Include an upper case letter, a lower case letter and a number',
-            },
+            ...PASSWORD_RULES,
           })}
         />
         <InputField
@@ -143,8 +145,8 @@ export default function RegisterPage() {
             />
             <label htmlFor="acceptTerms">
               I agree to the{' '}
-              <Link href="/terms" className="link">Terms of Service</Link> and{' '}
-              <Link href="/privacy" className="link">Privacy Policy</Link>
+              <Link href="/terms" target="_blank" className="link">Terms of Service</Link> and{' '}
+              <Link href="/privacy" target="_blank" className="link">Privacy Policy</Link>
             </label>
           </div>
           {errors.acceptTerms && (

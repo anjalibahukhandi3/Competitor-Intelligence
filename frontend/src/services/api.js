@@ -102,7 +102,7 @@ export const authApi = {
   /**
    * POST /auth/register
    * Backend returns: UserResponse { id, email, is_active, created_at }
-   * Backend UserCreate only accepts: { email, password }
+   * userData: { email, password, first_name, last_name, company }
    */
   register: async (userData) => {
     const response = await api.post('/auth/register', userData, {
@@ -110,6 +110,25 @@ export const authApi = {
     })
     return response.data
   },
+
+  /** The signed-in person: { id, email, first_name, last_name, company } */
+  getProfile: () => api.get('/auth/me'),
+  updateProfile: (data) => api.patch('/auth/me', data),
+
+  // These forms show their own errors.
+  /** Signs out every other device, so this one goes on with the new token. */
+  changePassword: async (current_password, new_password) => {
+    const response = await api.post(
+      '/auth/change-password',
+      { current_password, new_password },
+      { skipErrorToast: true }
+    )
+    setAccessToken(response.data.access_token)
+  },
+  requestPasswordReset: (email) =>
+    api.post('/auth/forgot-password', { email }, { skipErrorToast: true }),
+  resetPassword: (token, new_password) =>
+    api.post('/auth/reset-password', { token, new_password }, { skipErrorToast: true }),
 
   logout: () => {
     clearTokens()
@@ -182,9 +201,47 @@ export const monitoringApi = {
   /** Get a specific snapshot */
   getSnapshot: (snapshotId) => api.get(`/snapshots/${snapshotId}`),
 
+  /** Pages of a check next to the check before, with the areas that changed */
+  compareSnapshot: (snapshotId) => api.get(`/snapshots/${snapshotId}/comparison`),
+
+  /** Picture of one page, from a `before` or `after` reference in a comparison */
+  getPicture: ({ snapshot_id, page }) =>
+    api.get(`/snapshots/${snapshot_id}/pages/${page}/picture`, {
+      responseType: 'blob',
+      skipErrorToast: true,
+    }),
+
   /** Trigger manual monitoring for a single competitor */
   triggerForCompetitor: (competitorId) =>
     api.post(`/monitoring/${competitorId}/trigger`),
+}
+
+// ─────────────────────────────────────────────
+// Comparison, prices, questions and alerts
+// ─────────────────────────────────────────────
+
+export const comparisonApi = {
+  get: () => api.get('/comparison'),
+}
+
+export const pricesApi = {
+  getHistory: () => api.get('/prices'),
+}
+
+export const askApi = {
+  /** earlier: [{ question, answer }] of the same conversation, at most five */
+  ask: (question, earlier = []) =>
+    api.post(
+      '/ask',
+      { question, earlier, utc_offset_minutes: -new Date().getTimezoneOffset() },
+      { skipErrorToast: true }
+    ),
+}
+
+export const alertsApi = {
+  get: () => api.get('/alerts'),
+  update: (changes) => api.patch('/alerts', changes, { skipErrorToast: true }),
+  sendTest: (channel) => api.post('/alerts/test', { channel }, { skipErrorToast: true }),
 }
 
 export default api

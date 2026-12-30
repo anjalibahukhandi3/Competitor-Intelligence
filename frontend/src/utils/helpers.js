@@ -55,6 +55,9 @@ export const getErrorMessage = (error, fallback = 'Something went wrong') => {
   const detail = error.response?.data?.detail
   if (typeof detail === 'string') return detail
   if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg
+  // Rejected input: the reason a validator gave, without its prefix
+  const invalid = error.response?.data?.details?.[0]?.msg
+  if (invalid) return invalid.replace(/^Value error, /, '')
   return error.message || fallback
 }
 

@@ -16,7 +16,7 @@ export default function ThemeToggle() {
       aria-label={label}
       title={label}
       onClick={(event) => changeTheme(event, isDark ? 'light' : 'dark')}
-      className="shrink-0 rounded-[3px] p-2.5 text-muted hover:bg-panel hover:text-ink"
+      className="press shrink-0 rounded-control p-2.5 hover:bg-ink/10"
     >
       <Moon className="h-5 w-5 dark:hidden" />
       <Sun className="hidden h-5 w-5 dark:block" />

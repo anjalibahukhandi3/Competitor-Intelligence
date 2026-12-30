@@ -9,6 +9,7 @@ import Section from '@/components/ui/Section'
 import SkeletonLoader from '@/components/ui/SkeletonLoader'
 import { competitorsApi, monitoringApi } from '@/services/api'
 import { IMPACT_LEVELS } from '@/utils/constants'
+import { companyColour } from '@/utils/companyColours'
 
 /** Returns [name, count] pairs, largest first. */
 function countBy(items, getName) {
@@ -40,6 +41,9 @@ export default function AnalyticsPage() {
   }, [])
 
   const nameById = Object.fromEntries(competitors.map((c) => [c.id, c.company_name]))
+  const colourByName = Object.fromEntries(
+    competitors.map((c, index) => [c.company_name, companyColour(index)])
+  )
   const industries = countBy(competitors, (c) => c.industry?.trim() || 'Not set')
   const namedIndustries = industries.filter(([name]) => name !== 'Not set')
   // Impact is an ordered scale, so it keeps its order instead of sorting by count.
@@ -70,14 +74,15 @@ export default function AnalyticsPage() {
             ]}
           />
 
-          <div className="mt-12">
+          <div className="mt-5">
             <ActivityBlocks changes={changes} competitors={competitors} />
           </div>
 
-          <div className="mt-12 grid gap-x-14 gap-y-12 md:grid-cols-2">
+          <div className="mt-5 grid gap-5 md:grid-cols-2">
             <Breakdown
               title="Changes by competitor"
               rows={countBy(changes, (c) => nameById[c.competitor_id] || 'Other')}
+              colours={colourByName}
               total={changes.length}
               emptyText="No changes found yet."
             />
@@ -108,8 +113,8 @@ export default function AnalyticsPage() {
   )
 }
 
-/** Bars with counts. With hrefFor, each row opens the changes behind it. */
-function Breakdown({ title, rows, total, emptyText, hrefFor }) {
+/** Bars with counts. With hrefFor, each row opens the changes behind it. colours: { [name]: colour } */
+function Breakdown({ title, rows, total, emptyText, hrefFor, colours }) {
   const max = Math.max(1, ...rows.map(([, count]) => count))
 
   return (
@@ -117,7 +122,7 @@ function Breakdown({ title, rows, total, emptyText, hrefFor }) {
       {rows.length === 0 ? (
         <p className="py-5 text-muted">{emptyText}</p>
       ) : (
-        <ul className="mt-4 space-y-3.5">
+        <ul className="space-y-3.5">
           {rows.map(([name, count], index) => (
             <li key={name} className="group">
               <div className="flex justify-between gap-4 text-sm">
@@ -134,8 +139,8 @@ function Breakdown({ title, rows, total, emptyText, hrefFor }) {
                 </span>
               </div>
               <div
-                className="grow-x mt-1 h-2 bg-ink transition-colors group-hover:bg-mark"
-                style={{ width: `${(count / max) * 100}%`, animationDelay: `${index * 60}ms` }}
+                className="grow-x mt-1.5 h-3 rounded-full bg-key"
+                style={{ background: colours?.[name], width: `${(count / max) * 100}%`, animationDelay: `${index * 60}ms` }}
               />
             </li>
           ))}

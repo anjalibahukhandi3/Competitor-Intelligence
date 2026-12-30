@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server'
 
 // Paths that are always publicly accessible
-const PUBLIC_PATHS = ['/', '/auth/login', '/auth/register', '/auth/forgot-password']
+const PUBLIC_PATHS = [
+  '/',
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/terms',
+  '/privacy',
+]
 
 // Paths that redirect to /dashboard when user is already authenticated
 const AUTH_ONLY_PATHS = ['/auth/login', '/auth/register', '/auth/forgot-password']

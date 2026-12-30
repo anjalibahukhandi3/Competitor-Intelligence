@@ -2,10 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Section from '@/components/ui/Section'
+import Tabs from '@/components/ui/Tabs'
 import { useTheme } from '@/contexts/ThemeContext'
 import { pluralize } from '@/utils/helpers'
 import { lastMonths, monthKey } from '@/utils/months'
+import { companyColour } from '@/utils/companyColours'
 
+const VIEWS = [
+  { id: '3d', label: '3D' },
+  { id: 'table', label: 'Table' },
+]
 const MONTHS = 6
 const MAX_ROWS = 6
 
@@ -19,12 +25,17 @@ export default function ActivityBlocks({ changes, competitors }) {
   const { rows, months } = useMemo(() => {
     const months = lastMonths(MONTHS)
     const rows = competitors
-      .map((competitor) => {
+      .map((competitor, index) => {
         const own = changes.filter((change) => change.competitor_id === competitor.id)
         const counts = months.map(
           ({ key }) => own.filter((change) => monthKey(change.created_at) === key).length
         )
-        return { name: competitor.company_name, counts, total: counts.reduce((a, b) => a + b, 0) }
+        return {
+          name: competitor.company_name,
+          colour: companyColour(index),
+          counts,
+          total: counts.reduce((a, b) => a + b, 0),
+        }
       })
       .filter((row) => row.total > 0)
       .sort((a, b) => b.total - a.total)
@@ -76,26 +87,11 @@ export default function ActivityBlocks({ changes, competitors }) {
     <Section
       title="Who changed, and when"
       action={
-        <div role="group" aria-label="View" className="flex gap-4 text-sm">
-          {[
-            ['3d', '3D'],
-            ['table', 'Table'],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={view === id}
-              onClick={() => setView(id)}
-              className={view === id ? 'font-semibold underline underline-offset-4' : 'text-muted hover:text-ink'}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Tabs size="sm" label="View" tabs={VIEWS} active={view} onChange={setView} />
       }
     >
       {view === '3d' ? (
-        <div className="bg-panel">
+        <div className="rounded-control bg-panel">
           <canvas
             key={resolvedTheme}
             ref={canvasRef}
@@ -103,7 +99,7 @@ export default function ActivityBlocks({ changes, competitors }) {
             aria-label="Changes per competitor and month. The table view has the numbers."
             className="h-[300px] w-full cursor-grab touch-pan-y active:cursor-grabbing sm:h-[420px]"
           />
-          <p aria-live="polite" className={`px-5 pb-5 text-center text-sm ${hovered ? 'font-medium' : 'text-muted'}`}>
+          <p aria-live="polite" className={`px-5 pb-5 text-center text-sm ${hovered ? 'font-semibold' : 'text-muted'}`}>
             {caption}
           </p>
         </div>
@@ -120,7 +116,7 @@ export default function ActivityBlocks({ changes, competitors }) {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.name} className="border-b border-line">
+                <tr key={row.name} className="border-b border-line last:border-0">
                   <th className="py-3 pr-4 text-left font-medium">{row.name}</th>
                   {row.counts.map((count, index) => (
                     <td key={months[index].key} className={`px-2 py-3 text-right tabular-nums ${count ? '' : 'text-muted'}`}>
