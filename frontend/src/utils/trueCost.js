@@ -78,8 +78,6 @@ function isCountable(fee, use, inputs) {
 
 /** Fees that replace each other, such as the rates for UPI and for cards, share a key. */
 function alternativeKey(fee, use) {
-  // A visitor who ticks a condition says that the fee comes on top.
-  if (fee.condition) return fee.id
   if (isInterest(fee)) return 'interest'
   if (use === 'merchant' && fee.when === 'always') return 'rate'
   return `${fee.when} ${fee.name.trim().toLowerCase()}`
@@ -94,6 +92,9 @@ function groupBy(items, getKey) {
   }
   return [...groups]
 }
+
+/** More totals than this for one product would bury the reader. */
+const MAX_TOTALS = 6
 
 /** Every way to take one fee from each group. */
 const combinations = (groups) =>
@@ -110,24 +111,36 @@ function byProduct(fees) {
  * Totals for one use, one for each product a customer could pick. A product
  * with several rates, of which a customer pays only one, gives several totals.
  *
- * Fees with a condition are left out until their id is in `included`, because
- * only the visitor knows whether the condition applies.
+ * Fees with a condition, and rates with too many versions to list, are
+ * `optional`: left out until their id is in `included`, because only the
+ * visitor knows which of them apply.
  *
  * In each total `low` and `high` differ when the company gives a range or only
- * "up to", and `isMinimum` marks a "from" price. `conditional` are the fees to
- * choose, and `extras` those that can't be worked out here, such as paying late.
+ * "up to", and `isMinimum` marks a "from" price. `extras`
+ * are fees that can't be worked out here, such as paying late.
  * `lacksInterest` marks a loan total that is only its fees.
  */
 export function trueCosts(fees, use, inputs, included = []) {
   return byProduct(fees.filter((fee) => fee.use === use)).flatMap(([product, own]) => {
     const countable = own.filter((fee) => isCountable(fee, use, inputs))
-    const counted = countable.filter((fee) => !fee.condition || included.includes(fee.id))
-    const groups = groupBy(counted, (fee) => alternativeKey(fee, use)).map(([, group]) => group)
+    const optional = countable.filter((fee) => fee.condition)
+    const groups = []
+    let totals = 1
+    for (const [, group] of groupBy(countable.filter((fee) => !fee.condition), (fee) => alternativeKey(fee, use))) {
+      if (totals * group.length > MAX_TOTALS) {
+        optional.push(...group)
+      } else {
+        groups.push(group)
+        totals *= group.length
+      }
+    }
+    // What the visitor ticks comes on top of every total.
+    groups.push(...optional.filter(({ id }) => included.includes(id)).map((fee) => [fee]))
     const currency = own.find((fee) => fee.currency)?.currency ?? 'INR'
     const shared = {
       product,
       currency,
-      conditional: countable.filter((fee) => fee.condition),
+      optional,
       extras: own.filter((fee) => !countable.includes(fee)),
     }
 

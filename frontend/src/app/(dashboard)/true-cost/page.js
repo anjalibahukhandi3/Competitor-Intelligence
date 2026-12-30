@@ -51,7 +51,7 @@ export default function TrueCostPage() {
     .filter(({ cost }) => cost.currency === currency)
     .sort((a, b) => a.cost.lacksInterest - b.cost.lacksInterest || a.cost.low + a.cost.high - b.cost.low - b.cost.high)
   const longest = Math.max(0, ...ranked.map(({ cost }) => cost.high))
-  const undecided = costs.filter(({ cost }) => !cost.lines.length && cost.conditional.length)
+  const undecided = costs.filter(({ cost }) => !cost.lines.length && cost.optional.length)
   const shown = [...ranked, ...undecided]
   const absent = companies.filter((company) => !shown.some((entry) => entry.company === company))
 

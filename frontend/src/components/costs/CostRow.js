@@ -10,8 +10,8 @@ const WHEN = {
 
 /** The total for one product of a company, with the fees behind it. */
 export default function CostRow({ company, cost, longest, period, included, onInclude }) {
-  const { product, variant, lines, conditional, extras, low, high, currency, isMinimum, lacksInterest } = cost
-  const notCounted = [...conditional.filter(({ id }) => !included.includes(id)), ...extras]
+  const { product, variant, lines, optional, extras, low, high, currency, isMinimum, lacksInterest } = cost
+  const notCounted = [...optional.filter(({ id }) => !included.includes(id)), ...extras]
   const share = (amount) => `${longest ? Math.max((amount / longest) * 100, amount > 0 ? 1 : 0) : 0}%`
 
   return (
@@ -33,7 +33,7 @@ export default function CostRow({ company, cost, longest, period, included, onIn
             </span>
           </p>
         ) : (
-          <p className="text-sm text-muted">Depends on the conditions below</p>
+          <p className="text-sm text-muted">Depends on what you choose below</p>
         )}
       </div>
 
@@ -47,10 +47,10 @@ export default function CostRow({ company, cost, longest, period, included, onIn
         <p className="mt-2 text-sm text-muted">No interest rate was found on the pages read, so only the fees are counted.</p>
       )}
 
-      {conditional.length > 0 && (
+      {optional.length > 0 && (
         <fieldset className="mt-3 text-sm">
           <legend className="text-muted">Count these if they apply</legend>
-          {conditional.map((fee) => (
+          {optional.map((fee) => (
             <label key={fee.id} className="mt-2 flex cursor-pointer items-start gap-2.5">
               <input
                 type="checkbox"
@@ -59,7 +59,8 @@ export default function CostRow({ company, cost, longest, period, included, onIn
                 className="mt-0.5 h-4 w-4 accent-key"
               />
               <span>
-                {fee.name}, {describeFee(fee)} <span className="text-muted">({fee.condition})</span>
+                {fee.name}, {describeFee(fee)}{' '}
+                {fee.condition && <span className="text-muted">({fee.condition})</span>}
               </span>
             </label>
           ))}
