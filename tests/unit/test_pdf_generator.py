@@ -8,12 +8,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pypdf import PdfReader
 
-from src.core.pdf.generator import (
-    PDFGenerationError,
-    PDFReportGenerator,
-    _shorten,
-    _to_list,
-)
+from src.core.pdf.content import build_content, shorten, to_list
+from src.core.pdf.generator import PDFGenerationError, PDFReportGenerator
 from src.domains.reports.models import Report
 
 
@@ -94,60 +90,57 @@ def sample_report() -> Report:
     return report
 
 
-def test_pdf_generator_html_rendering(sample_report: Report) -> None:
-    """Tests that HTML generation includes all 10 required report section elements."""
-    generator = PDFReportGenerator()
-    html = generator.generate_html(sample_report)
-
-    assert "Acme Corporation" in html
-    assert "Acme Corp is accelerating product development" in html
-    assert "Executive Summary" in html
-    assert "Competitor Overview" in html
-    assert "Pricing Strategy" in html
-    assert "Feature Comparison" in html
-    # HTML-escaped variant due to Jinja autoescape
-    assert "News" in html
-    assert "Hiring" in html
-    assert "SWOT Analysis" in html
-    assert "Strategic Recommendations" in html
-    # SWOT bullet points from raw_ai_response
-    assert "Strong brand recognition" in html
-    # Pricing from raw_ai_response
-    assert "Pro" in html or "$49/mo" in html
+def section_titles(report: Report, changes: list | None = None) -> list[str]:
+    return [section.title for section in build_content(report, changes).sections]
 
 
-def test_pdf_generator_renders_detected_changes_section(sample_report: Report) -> None:
-    """Tests that ChangeEvent-like objects passed as `changes` render into a
-    'Detected Changes' section with category, summary, and impact badge.
-    """
-    from datetime import datetime, timezone
+def test_sections_come_in_reading_order(sample_report: Report) -> None:
+    raw = json.loads(sample_report.raw_ai_response)
+    raw["recommendations"] = [{"title": "Offer a free plan", "description": "Acme has one."}]
+    raw["research"]["source_urls"] = ["https://acme.example.com"]
+    sample_report.raw_ai_response = json.dumps(raw)
+    change = SimpleNamespace(category="Pricing", summary="Pro costs more", impact_score="High",
+                             added_content="$39", removed_content="$29", created_at=None)
 
-    fake_change = MagicMock()
-    fake_change.category = "Pricing"
-    fake_change.summary = "Pro tier price increased from $29 to $39/mo."
-    fake_change.impact_score = "High"
-    fake_change.added_content = "New $39/mo Pro tier"
-    fake_change.removed_content = "Old $29/mo Pro tier"
-    fake_change.created_at = datetime(2026, 9, 1, tzinfo=timezone.utc)
-
-    generator = PDFReportGenerator()
-    html = generator.generate_html(sample_report, changes=[fake_change])
-
-    assert "Detected Changes" in html
-    assert "Pricing" in html
-    assert "Pro tier price increased" in html
-    assert "High Impact" in html
+    assert section_titles(sample_report, [change]) == [
+        "Summary", "What to do next", "Prices and fees", "What they offer", "Market position",
+        "What changed on their website", "In the news", "Hiring", "SWOT analysis", "Sources reviewed",
+    ]
 
 
-def test_pdf_generator_detected_changes_section_empty_state(sample_report: Report) -> None:
-    """With no changes passed, the section must render a clear empty-state
-    message rather than an empty or broken section.
-    """
-    generator = PDFReportGenerator()
-    html = generator.generate_html(sample_report, changes=None)
+def test_missing_findings_are_named_and_never_guessed(sample_report: Report) -> None:
+    sample_report.raw_ai_response = json.dumps({
+        "news": {"overall_sentiment": "unknown", "key_themes": [], "items": []},
+        "pricing": {"pricing_model": "unknown", "has_free_tier": False, "tiers": []},
+        "hiring": None,
+    })
+    html = PDFReportGenerator().generate_html(sample_report)
 
-    assert "Detected Changes" in html
-    assert "No changes have been detected" in html
+    missing = build_content(sample_report).sections[-1]
+    assert missing.title == "What we could not find"
+    assert "A published price list" in missing.blocks[0].items
+    assert "Open jobs" in missing.blocks[0].items
+    # Earlier versions printed these when nothing had been found.
+    for guess in ("Subscription", "Neutral", "Stable", "Steady", "unknown", "None listed"):
+        assert guess not in html
+
+
+def test_text_from_the_model_is_tidied(sample_report: Report) -> None:
+    sample_report.summary = "**Acme** grew.\n\n## Fees\n• Loan fee ₹99 • Card fee ₹49"
+
+    blocks = build_content(sample_report).sections[0].blocks
+
+    assert [(block.kind, block.items) for block in blocks] == [
+        ("text", ["Acme grew.", "Fees"]),
+        ("list", ["Loan fee ₹99", "Card fee ₹49"]),
+    ]
+
+
+def test_a_change_recorded_twice_is_listed_once(sample_report: Report) -> None:
+    change = SimpleNamespace(category="Pricing", summary="Pro costs more", impact_score="High",
+                             added_content=None, removed_content=None, created_at=None)
+    sections = {s.title: s for s in build_content(sample_report, [change, change]).sections}
+    assert len(sections["What changed on their website"].blocks[0].items) == 1
 
 
 def test_pdf_generator_pdf_creation(sample_report: Report, tmp_path: Path) -> None:
@@ -179,24 +172,6 @@ def test_pdf_generator_fallback(sample_report: Report, tmp_path: Path) -> None:
     assert b"%PDF-1.4" in content
 
 
-def test_to_namespace_renames_items_key() -> None:
-    """Tests that _to_namespace renames the 'items' key to 'news_items' to prevent dict.items() collision."""
-    from src.core.pdf.generator import _to_namespace
-
-    raw = {
-        "overall_sentiment": "positive",
-        "key_themes": ["AI"],
-        "items": [{"headline": "Test", "source": "Test Source", "sentiment": "positive", "summary": "Test"}],
-    }
-    result = _to_namespace(raw)
-    assert isinstance(result, SimpleNamespace)
-    assert hasattr(result, "news_items")
-    assert not hasattr(result, "items")
-    assert result.overall_sentiment == "positive"
-    assert isinstance(result.news_items, list)
-    assert result.news_items[0].headline == "Test"
-
-
 def test_no_blank_pdf_is_saved_when_every_renderer_fails(sample_report: Report, tmp_path: Path) -> None:
     """Fails loudly, keeping an existing PDF, instead of writing an unreadable file."""
     existing = tmp_path / f"report_{sample_report.id}.pdf"
@@ -218,23 +193,11 @@ def test_fallback_accepts_text_that_looks_like_markup(sample_report: Report, tmp
     assert Path(path).stat().st_size > 1000
 
 
-def test_recommendations_come_from_report_data(sample_report: Report) -> None:
-    generator = PDFReportGenerator()
-    assert "No recommendations were generated" in generator.generate_html(sample_report)
-
-    raw = json.loads(sample_report.raw_ai_response)
-    raw["recommendations"] = [{"title": "Offer a free plan", "description": "Acme has one."}]
-    sample_report.raw_ai_response = json.dumps(raw)
-    html = generator.generate_html(sample_report)
-    assert "Offer a free plan" in html
-    assert "No recommendations were generated" not in html
-
-
 def test_text_helpers_clean_bullets_and_shorten_on_words() -> None:
-    assert _to_list("• One\n- Two\n* Three\n-5% churn\n") == ["One", "Two", "Three", "-5% churn"]
-    assert _to_list("plain text") == ["plain text"]
-    assert _shorten("Short text.") == "Short text."
-    assert _shorten("alpha beta gamma", limit=12) == "alpha beta…"
+    assert to_list("• One\n- Two\n* Three\n-5% churn\n") == ["One", "Two", "Three", "-5% churn"]
+    assert to_list("plain text") == ["plain text"]
+    assert shorten("Short text.") == "Short text."
+    assert shorten("alpha beta gamma", limit=12) == "alpha beta…"
 
 
 @pytest.fixture(params=["weasyprint", "plain"])
@@ -285,6 +248,8 @@ def test_both_layouts_contain_the_evidence(sample_report: Report, read_pdf) -> N
         "Pro tier price increased",
         "$39",
         "Strong brand recognition",
+        "SWOT analysis",
+        "Sources reviewed",
         "Compare support",
         "Plain text from an older report.",
         "https://acme.example.com/pricing",

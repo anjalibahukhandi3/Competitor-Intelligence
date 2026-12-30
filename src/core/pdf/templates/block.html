@@ -1,0 +1,43 @@
+{% if block.title %}<h3>{{ block.title }}</h3>{% endif %}
+{% if block.kind == 'text' %}
+{% for text in block.items %}<p>{{ text }}</p>{% endfor %}
+{% elif block.kind == 'note' %}
+{% for text in block.items %}<p class="note">{{ text }}</p>{% endfor %}
+{% elif block.kind == 'list' %}
+<ul>{% for text in block.items %}<li>{{ text }}</li>{% endfor %}</ul>
+{% elif block.kind == 'facts' %}
+<table class="facts">
+    {% for label, value in block.items %}<tr><th>{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}
+</table>
+{% elif block.kind == 'steps' %}
+<ol>{% for title, text in block.items %}<li>{% if title %}<strong>{{ title }}</strong>{% if text %}<br>{% endif %}{% endif %}{{ text }}</li>{% endfor %}</ol>
+{% elif block.kind == 'table' %}
+<table class="data">
+    <thead><tr>{% for column in block.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+    <tbody>
+        {% for row in block.items %}
+        <tr>
+            {% for cell in row %}
+            <td>{% if cell is string %}{{ cell }}{% elif cell %}<ul>{% for text in cell %}<li>{{ text }}</li>{% endfor %}</ul>{% else %}Not stated{% endif %}</td>
+            {% endfor %}
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% elif block.kind == 'cards' %}
+{% for card in block.items %}
+<div class="card">
+    <h4>{{ card.title }}</h4>
+    {% if card.meta %}<p class="meta">{{ card.meta }}</p>{% endif %}
+    {% if card.text %}<p>{{ card.text }}</p>{% endif %}
+    {% if card.before %}<p><b>Before:</b> {{ card.before }}</p>{% endif %}
+    {% if card.after %}<p><b>{{ 'After' if card.before else 'Added' }}:</b> {{ card.after }}</p>{% endif %}
+</div>
+{% endfor %}
+{% elif block.kind == 'swot' %}
+<div class="swot">
+    {% for heading, key, points in block.items %}
+    <div class="{{ key }}"><h4>{{ heading }}</h4><ul>{% for text in points %}<li>{{ text }}</li>{% endfor %}</ul></div>
+    {% endfor %}
+</div>
+{% endif %}

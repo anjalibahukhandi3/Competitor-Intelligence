@@ -1,340 +1,69 @@
-/* Professional Consulting-Style Report CSS */
-
 @page {
-    size: A4 portrait;
-    margin: 20mm 15mm 20mm 15mm;
+    size: A4;
+    margin: 18mm 17mm 20mm;
 
-    @bottom-left {
-        content: "Competitor Intelligence Report | Confidential";
-        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-        font-size: 8pt;
-        color: #64748b;
-    }
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-size: 8pt;
+    color: #525c78;
 
-    @bottom-right {
-        content: "Page " counter(page) " of " counter(pages);
-        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-        font-size: 8pt;
-        color: #64748b;
-    }
+    @bottom-left { content: string(company) ", competitor report"; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); }
 }
 
-@page:first {
-    margin: 0;
-    @bottom-left { content: none; }
-    @bottom-right { content: none; }
-}
+@page :first { margin-top: 0; }
 
-* {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-}
+* { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-    color: #1e293b;
-    background-color: #ffffff;
+    font-family: 'Helvetica Neue', Helvetica, Arial, 'DejaVu Sans', 'Noto Sans Devanagari', sans-serif;
     font-size: 10pt;
-    line-height: 1.6;
+    line-height: 1.5;
+    color: #10172e;
 }
 
-h1, h2, h3, h4 {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-    color: #0f172a;
-    font-weight: 700;
+.masthead {
+    margin: 0 -17mm 9mm;
+    padding: 17mm 17mm 10mm;
+    background: #1934b8;
+    color: #fff;
 }
+.masthead h1 { string-set: company content(); font-size: 27pt; line-height: 1.15; margin: 1mm 0 2mm; }
 
-h2 {
-    font-size: 16pt;
-    border-bottom: 2px solid #0284c7;
-    padding-bottom: 6px;
-    margin-bottom: 14px;
-    color: #1e293b;
-    letter-spacing: -0.3px;
-}
+section { margin-bottom: 8mm; }
+h2 { font-size: 15pt; line-height: 1.25; margin-bottom: 3mm; padding-top: 4mm; border-top: 0.6pt solid #cfd6ea; }
+.lead h2 { border: 0; padding: 0; }
+.lead p { font-size: 11pt; }
+h3 { font-size: 10.5pt; margin: 4mm 0 1.5mm; }
+h2, h3, h4 { break-after: avoid; }
+p { margin-bottom: 2.5mm; orphans: 3; widows: 3; }
+ul, ol { padding-left: 5mm; margin-bottom: 3mm; }
+li { margin-bottom: 1.2mm; overflow-wrap: anywhere; }
+ol li { margin-bottom: 3mm; padding-left: 1mm; break-inside: avoid; }
+ol li::marker { color: #1f3fd6; font-weight: bold; }
+.note, .meta, .about { color: #525c78; font-size: 9pt; }
 
-h2, h3 {
-    break-after: avoid;
-}
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; }
+th, td { text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.facts th { width: 33%; font-weight: normal; color: #525c78; padding: 1mm 4mm 1mm 0; }
+.facts td { padding: 1mm 0; }
+.data { font-size: 9pt; }
+.data th { padding: 2mm 3mm; background: #eaeefa; }
+.data td { padding: 2.2mm 3mm; border-bottom: 0.6pt solid #dde2f0; }
+.data td:first-child { font-weight: bold; width: 23%; }
+.data td:nth-child(2) { width: 20%; }
+.data td:nth-child(3) { width: 17%; }
+.data tr { break-inside: avoid; }
+.data ul { padding-left: 3.5mm; margin: 0; }
 
-ul {
-    padding-left: 16px;
-}
+.card { padding: 3mm 0; border-bottom: 0.6pt solid #dde2f0; break-inside: avoid; }
+.card h4 { font-size: 10pt; }
+.card p { margin-bottom: 1mm; }
+.card:last-child { border: 0; }
 
-h3 {
-    font-size: 12pt;
-    margin-top: 12px;
-    margin-bottom: 6px;
-    color: #334155;
-}
-
-p {
-    margin-bottom: 10px;
-    color: #334155;
-}
-
-.page-break {
-    page-break-after: always;
-    break-after: page;
-}
-
-/* Cover Page */
-.cover-page {
-    height: 100vh;
-    padding: 60px 40px;
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #0369a1 100%);
-    color: #ffffff;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-}
-
-.cover-header {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-    padding-bottom: 20px;
-}
-
-.cover-badge {
-    display: inline-block;
-    background-color: #0284c7;
-    color: #ffffff;
-    font-size: 9pt;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    padding: 4px 12px;
-    border-radius: 4px;
-    margin-bottom: 15px;
-}
-
-.cover-title {
-    font-size: 28pt;
-    font-weight: 800;
-    line-height: 1.2;
-    color: #ffffff;
-    margin-bottom: 10px;
-}
-
-.cover-subtitle {
-    font-size: 14pt;
-    color: #94a3b8;
-    font-weight: 300;
-}
-
-.cover-meta {
-    margin-top: auto;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 8px;
-    padding: 20px;
-}
-
-.cover-meta-item {
-    margin-bottom: 8px;
-    font-size: 10pt;
-}
-
-.cover-meta-item span.label {
-    color: #94a3b8;
-    width: 140px;
-    display: inline-block;
-}
-
-.cover-meta-item span.value {
-    color: #f8fafc;
-    font-weight: 600;
-}
-
-/* Callout Boxes */
-.callout-box {
-    background-color: #f8fafc;
-    border-left: 4px solid #0284c7;
-    padding: 14px 18px;
-    border-radius: 0 6px 6px 0;
-    margin-bottom: 16px;
-}
-
-.callout-title {
-    font-weight: 700;
-    font-size: 11pt;
-    color: #0369a1;
-    margin-bottom: 6px;
-}
-
-/* Tables */
-table.data-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 10px;
-    margin-bottom: 16px;
-    font-size: 9.5pt;
-}
-
-table.data-table th {
-    background-color: #1e293b;
-    color: #ffffff;
-    text-align: left;
-    padding: 8px 12px;
-    font-weight: 600;
-}
-
-table.data-table td {
-    padding: 8px 12px;
-    border-bottom: 1px solid #e2e8f0;
-    vertical-align: top;
-}
-
-table.data-table tr:nth-child(even) {
-    background-color: #f8fafc;
-}
-
-/* Badges */
-.badge {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 8.5pt;
-    font-weight: 600;
-    text-transform: capitalize;
-}
-
-.badge-positive, .badge-hiring {
-    background-color: #dcfce7;
-    color: #166534;
-}
-
-.badge-neutral, .badge-stable {
-    background-color: #e0f2fe;
-    color: #075985;
-}
-
-.badge-negative, .badge-contracting {
-    background-color: #fee2e2;
-    color: #991b1b;
-}
-
-.badge-unknown {
-    background-color: #f1f5f9;
-    color: #475569;
-}
-
-/* SWOT Grid 2x2 */
-.swot-grid {
-    display: table;
-    width: 100%;
-    margin-top: 10px;
-    margin-bottom: 16px;
-}
-
-.swot-row {
-    display: table-row;
-}
-
-.swot-cell {
-    display: table-cell;
-    width: 50%;
-    padding: 12px;
-    vertical-align: top;
-}
-
-.swot-box {
-    border-radius: 6px;
-    padding: 12px 14px;
-    height: 100%;
-}
-
-.swot-strengths {
-    background-color: #f0fdf4;
-    border: 1px solid #bbf7d0;
-    border-top: 4px solid #16a34a;
-}
-
-.swot-weaknesses {
-    background-color: #fef2f2;
-    border: 1px solid #fecaca;
-    border-top: 4px solid #dc2626;
-}
-
-.swot-opportunities {
-    background-color: #f0f9ff;
-    border: 1px solid #bae6fd;
-    border-top: 4px solid #0284c7;
-}
-
-.swot-threats {
-    background-color: #fffbeb;
-    border: 1px solid #fde68a;
-    border-top: 4px solid #d97706;
-}
-
-.swot-box h4 {
-    font-size: 11pt;
-    margin-bottom: 8px;
-}
-
-.swot-strengths h4 { color: #15803d; }
-.swot-weaknesses h4 { color: #b91c1c; }
-.swot-opportunities h4 { color: #0369a1; }
-.swot-threats h4 { color: #b45309; }
-
-.swot-box ul {
-    padding-left: 16px;
-    font-size: 9pt;
-}
-
-.swot-box li {
-    margin-bottom: 4px;
-}
-
-/* Cards & Lists */
-.card {
-    background-color: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    padding: 12px 16px;
-    margin-bottom: 10px;
-    break-inside: avoid;
-}
-
-.card-title {
-    font-weight: 700;
-    color: #1e293b;
-    font-size: 10pt;
-    margin-bottom: 4px;
-}
-
-.rec-item {
-    background-color: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-left: 4px solid #0f172a;
-    border-radius: 4px;
-    padding: 10px 14px;
-    margin-bottom: 8px;
-    break-inside: avoid;
-}
-
-.rec-number {
-    font-weight: 800;
-    color: #0284c7;
-    margin-right: 6px;
-}
-
-/* Section Container */
-.section-container {
-    padding-top: 10px;
-    padding-bottom: 14px;
-}
-
-.meta-grid {
-    display: table;
-    width: 100%;
-    margin-bottom: 14px;
-}
-
-.meta-col {
-    display: table-cell;
-    width: 50%;
-    vertical-align: top;
-    padding-right: 10px;
-}
+.swot { display: flex; flex-wrap: wrap; gap: 4mm; }
+.swot div { width: 86mm; padding: 4mm; border-radius: 2mm; background: #f3f5fb; border-top: 1.2mm solid #1f3fd6; break-inside: avoid; }
+.swot h4 { margin-bottom: 1.5mm; }
+.swot ul { margin: 0; padding-left: 4mm; font-size: 9pt; }
+.swot .strengths { border-color: #1c8a63; }
+.swot .weaknesses { border-color: #cc4a2c; }
+.swot .threats { border-color: #b57a10; }
