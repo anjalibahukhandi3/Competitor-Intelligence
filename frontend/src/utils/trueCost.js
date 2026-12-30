@@ -189,6 +189,7 @@ export const formatRange = (low, high, currency) =>
 export function describeFee({ low, high, minimum, maximum, charge: kind, currency, tax_extra }) {
   const unit = { percent: '%', percent_per_month: '% a month', percent_per_year: '% a year' }[kind]
   const show = (value) => (unit ? `${value}${unit}` : formatMoney(value, currency ?? undefined))
+  if (low === 0 && high === 0) return 'free'
   const figure =
     low === null ? `up to ${show(high)}` : high === null ? `from ${show(low)}` : low === high ? show(low) : `${unit ? low + '%' : show(low)} to ${show(high)}`
   return [

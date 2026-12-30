@@ -2,14 +2,14 @@ import { Check, CircleHelp, Minus, X } from 'lucide-react'
 import { formatDate, pluralize, stripProtocol } from '@/utils/helpers'
 
 const VERDICTS = {
-  broken: { label: 'Reviews disagree', Icon: X, tone: 'text-danger' },
-  mixed: { label: 'Reviews are split', Icon: Minus, tone: 'text-ink' },
-  kept: { label: 'Reviews agree', Icon: Check, tone: 'text-key dark:text-ink' },
+  broken: { label: 'Most reviews on this disagree', Icon: X, tone: 'text-danger' },
+  mixed: { label: 'Reviews on this are split', Icon: Minus, tone: 'text-ink' },
+  kept: { label: 'Most reviews on this agree', Icon: Check, tone: 'text-key dark:text-ink' },
   not_enough_reviews: { label: 'Too few reviews mention it', Icon: CircleHelp, tone: 'text-muted' },
 }
 
 /** One claim from a company's website and what reviewers say about it. */
-export default function PromiseRow({ promise }) {
+export default function PromiseRow({ promise, reviewsRead }) {
   const { label, Icon, tone } = VERDICTS[promise.verdict] ?? VERDICTS.not_enough_reviews
   const total = promise.supporting + promise.against
 
@@ -33,8 +33,8 @@ export default function PromiseRow({ promise }) {
 
       {total > 0 && (
         <p className="mt-2 text-sm">
-          {promise.against} of {pluralize(total, 'review')} that {total === 1 ? 'mentions' : 'mention'} this{' '}
-          {promise.against === 1 ? 'disagrees' : 'disagree'}
+          {total} of {pluralize(reviewsRead, 'review')} {total === 1 ? 'mentions' : 'mention'} this:{' '}
+          {promise.supporting} for, {promise.against} against
         </p>
       )}
       {promise.reviews.length > 0 && (

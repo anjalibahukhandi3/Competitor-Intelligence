@@ -3,8 +3,8 @@ import { describeFee, formatRange } from '@/utils/trueCost'
 import { stripProtocol } from '@/utils/helpers'
 
 const WHEN = {
-  late: 'Only if you pay late',
-  early_repayment: 'Only if you repay early',
+  late: 'Only if a payment is late or fails',
+  early_repayment: 'Only if you end it early',
   optional: 'Only if you choose it',
 }
 

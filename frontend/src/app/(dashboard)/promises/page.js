@@ -104,14 +104,14 @@ function CompanyPromises({ company }) {
           {promises.length ? (
             <ul>
               {promises.map((promise) => (
-                <PromiseRow key={promise.id} promise={promise} />
+                <PromiseRow key={promise.id} promise={promise} reviewsRead={company.reviews_read} />
               ))}
             </ul>
           ) : (
             <p className="text-muted">The homepage makes no claim that reviews could confirm.</p>
           )}
           <p className="pt-4 text-sm text-muted">
-            People often review an app when something went wrong, so treat this as a lead, not proof.
+            People often review an app when something went wrong, and AI matched the reviews to each claim. Treat this as a lead, not proof.
           </p>
         </>
       ) : (
