@@ -19,6 +19,8 @@ from src.core.pdf.content import ABOUT, Block, build_content
 from src.domains.reports.models import Report
 
 INK, BLUE, GREY, LINE, PANEL = map(HexColor, ("#10172E", "#1934B8", "#525C78", "#CFD6EA", "#EAEEFA"))
+#: Share of the page width for each column, by the number of columns.
+_COLUMNS = {2: [0.23, 0.77], 3: [0.33, 0.27, 0.4], 4: [0.23, 0.2, 0.17, 0.4]}
 
 
 def _fonts() -> tuple[str, str]:
@@ -126,7 +128,7 @@ class PlainReportRenderer:
                 rows = [[_paragraph(column, bold, 9) for column in block.columns]]
                 for first, *rest in block.items:
                     rows.append([_paragraph(first, bold, 9)] + [self._cell(cell) for cell in rest])
-                return [self._table(rows, [0.23, 0.2, 0.17, 0.4], [
+                return [self._table(rows, _COLUMNS[len(block.columns)], [
                     ("BACKGROUND", (0, 0), (-1, 0), PANEL),
                     ("LINEBELOW", (0, 0), (-1, -1), 0.6, LINE),
                 ], repeatRows=1)]

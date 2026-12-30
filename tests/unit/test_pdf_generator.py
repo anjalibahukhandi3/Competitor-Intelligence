@@ -244,7 +244,7 @@ def test_both_layouts_contain_the_evidence(sample_report: Report, read_pdf) -> N
         "Daily alerts",
         "Acme launches v2",
         "Backend Dev",
-        "FastAPI",
+        "Backend Dev, Remote",
         "Pro tier price increased",
         "$39",
         "Strong brand recognition",

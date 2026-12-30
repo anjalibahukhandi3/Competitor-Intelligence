@@ -229,7 +229,7 @@ def _news(news: dict[str, Any]) -> list[Block]:
     ]
     if not cards:
         return []
-    return [*_facts([("Main topics", ", ".join(to_list(news.get("key_themes"))))]), Block("cards", cards)]
+    return [*_list_block("Main topics", news.get("key_themes")), Block("cards", cards, "Articles")]
 
 
 def _hiring(hiring: dict[str, Any]) -> list[Block]:
@@ -240,16 +240,17 @@ def _hiring(hiring: dict[str, Any]) -> list[Block]:
         ("Hiring trend", _HIRING.get(hiring.get("growth_signal"), "")),
         ("Hiring most in", ", ".join(to_list(hiring.get("top_departments")))),
     ])
-    if postings:
-        blocks.append(Block("table", [
-            [
-                clean(job.get("title")) or "Untitled",
-                clean(job.get("department")) or "Not stated",
-                clean(job.get("location")) or "Not stated",
-                ", ".join(to_list(job.get("inferred_skills"))) or "Not stated",
-            ]
-            for job in postings
-        ], columns=["Job", "Team", "Location", "Skills mentioned"]))
+    teams: dict[str, list[str]] = {}
+    for job in postings:
+        title, location = clean(job.get("title")), clean(job.get("location"))
+        if title:
+            teams.setdefault(clean(job.get("department")) or "Not stated", []).append(
+                f"{title}, {location}" if location else title
+            )
+    if teams:
+        # Skills are left out: the AI infers them from the job title.
+        rows = sorted(teams.items(), key=lambda team: -len(team[1]))
+        blocks.append(Block("table", [[team, jobs] for team, jobs in rows], columns=["Team", "Jobs"]))
     return blocks
 
 
