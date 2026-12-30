@@ -252,7 +252,7 @@ def test_both_layouts_contain_the_evidence(sample_report: Report, read_pdf) -> N
         "Backend Dev, Remote",
         "Pro tier price increased",
         "$39",
-        "Strong brand recognition",
+        "Brand recognition",
         "SWOT analysis",
         "Sources reviewed",
         "Compare support",
