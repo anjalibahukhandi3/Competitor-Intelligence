@@ -2,26 +2,25 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Competitor Intelligence Report - {{ competitor_name }}</title>
+    <title>{{ report.company }}: competitor report</title>
     <style>
         {{ css_content | safe }}
     </style>
 </head>
 <body>
-    {% include 'components/cover.html' %}
-    
-    <div class="page-break"></div>
-    {% include 'components/executive_summary.html' %}
-    {% include 'components/competitor_overview.html' %}
-    {% include 'components/pricing_analysis.html' %}
-    {% include 'components/feature_comparison.html' %}
-    {% include 'components/news_summary.html' %}
-    {% include 'components/hiring_trends.html' %}
-    {% include 'components/detected_changes.html' %}
-    {% include 'components/swot_analysis.html' %}
-    {% include 'components/recommendations.html' %}
-    {% include 'components/sources.html' %}
+    <header class="masthead">
+        <p>Competitor report</p>
+        <h1>{{ report.company }}</h1>
+        <p>{% if report.website %}{{ report.website }} &nbsp;·&nbsp; {% endif %}{{ report.date }}</p>
+    </header>
 
-    {% include 'components/footer.html' %}
+    {% for section in report.sections %}
+    <section{% if loop.first %} class="lead"{% endif %}>
+        <h2>{{ section.title }}</h2>
+        {% for block in section.blocks %}{% include 'block.html' %}{% endfor %}
+    </section>
+    {% endfor %}
+
+    <p class="about">{{ about }}</p>
 </body>
 </html>

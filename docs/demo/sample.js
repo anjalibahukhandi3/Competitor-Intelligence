@@ -1,6 +1,7 @@
 // Browser-only data for the Pages export. No API calls or credentials: all edits stay in this tab.
 // build.mjs writes examples.json from fixtures.mjs and makes one PDF for each example report.
 import examples from './examples.json'
+import { createFeatures } from './features.mjs'
 
 const ago = hours => new Date(Date.now() - hours * 3600000).toISOString()
 function watching(website) {
@@ -139,6 +140,10 @@ export const comparisonApi = {get:async () => list(ownFirst().map(c => {
     hiring_trend:known ? (known[3] > 8 ? 'hiring' : 'stable') : null,
     changes_last_30_days:changes.filter(x => x.competitor_id === c.id).length}
 }))}
+
+const features = createFeatures(() => companies)
+export const feesApi = {getAll:async () => result(features.fees()), read:async id => result(features.readFees(id))}
+export const promisesApi = {getAll:async () => result(features.promises()), check:async (id, link) => result(features.checkPromises(id, link))}
 
 export const askApi = {ask:async question => {
   await new Promise(done => setTimeout(done, 600))

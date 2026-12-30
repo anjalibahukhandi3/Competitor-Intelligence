@@ -3,8 +3,6 @@
 ``PDFReportGenerator`` uses it when WeasyPrint cannot run.
 """
 
-import json
-from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -15,9 +13,12 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 
+from src.core.pdf.content import ABOUT, Block, build_content
 from src.domains.reports.models import Report
+
+INK, BLUE, GREY, LINE, PANEL = map(HexColor, ("#10172E", "#1934B8", "#525C78", "#CFD6EA", "#EAEEFA"))
 
 
 def _fonts() -> tuple[str, str]:
@@ -33,210 +34,140 @@ def _fonts() -> tuple[str, str]:
     return "Helvetica", "Helvetica-Bold"
 
 
-def _text(value: Any) -> str:
-    if isinstance(value, list):
-        return "  •  ".join(map(str, value))
-    return "" if value is None else str(value).strip()
-
-
-def _recommendation(item: Any) -> str:
-    """Reads a title and description; older reports may hold plain text."""
-    if isinstance(item, dict):
-        return ": ".join(filter(None, (_text(item.get("title")), _text(item.get("description")))))
-    return _text(item)
+def _paragraph(
+    text: str, font: str, size: float = 10, color: Any = INK, before: float = 0, after: float = 4,
+    *, bullet: str | None = None, keep: bool = False,
+) -> Paragraph:
+    style = ParagraphStyle(
+        "report",
+        fontName=font,
+        fontSize=size,
+        leading=size * 1.42,
+        textColor=color,
+        spaceBefore=before,
+        spaceAfter=after,
+        leftIndent=16 if bullet else 0,
+        bulletFontName=font,
+        bulletFontSize=size,
+        keepWithNext=keep,
+        splitLongWords=True,
+    )
+    return Paragraph(escape(text), style, bulletText=bullet)
 
 
 class PlainReportRenderer:
-    """Draws a report from its database row and stored evidence."""
+    """Draws the sections of ``build_content`` without a cover or coloured boxes."""
 
     def write(self, report: Report, file_path: Path, changes: list[Any] | None = None) -> None:
         """Writes the finished PDF to ``file_path``."""
-        try:
-            data = json.loads(report.raw_ai_response or "{}")
-        except (TypeError, ValueError):
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-        company = report.competitor
-        name = company.company_name if company else report.competitor_id
-        date = (report.created_at or datetime.now(UTC)).strftime("%d %B %Y")
-        regular, bold = _fonts()
-        ink, blue, slate = "#142D46", "#135E70", "#41566A"
-        story = []
-
-        def add(value: Any, kind: str = "body") -> None:
-            text = _text(value)
-            if not text:
-                return
-            size, font, color, space = {
-                "title": (27, bold, ink, 4),
-                "section": (15, bold, ink, 11),
-                "label": (10, bold, blue, 6),
-                "meta": (9, regular, slate, 0),
-                "body": (10.5, regular, ink, 0),
-            }[kind]
-            style = ParagraphStyle(
-                kind,
-                fontName=font,
-                fontSize=size,
-                leading=size * 1.4,
-                textColor=HexColor(color),
-                spaceBefore=space,
-                spaceAfter=3.5,
-                keepWithNext=kind in ("section", "label"),
-            )
-            story.append(Paragraph(escape(text).replace("\n", "<br/>"), style))
-
-        def field(label: str, value: Any) -> None:
-            if _text(value):
-                add(label, "label")
-                add(value)
-
-        add(name, "title")
-        add(
-            date + "    /    " + (str(company.website) if company else report.id),
-            "meta",
-        )
-        add("Executive Summary", "section")
-        add(report.summary)
-        sources: dict[str, list[str]] = {}
-        for key, title, narrative in [
-            ("research", "Competitor Overview", report.market_position),
-            ("pricing", "Pricing Strategy", report.pricing_analysis),
-            ("features", "Feature Comparison", report.feature_analysis),
-            ("news", "News and coverage", None),
-            ("hiring", "Hiring activity", None),
-        ]:
-            add(title, "section")
-            add(narrative)
-            info = data.get(key)
-            if not isinstance(info, dict) or not info:
-                if not narrative:
-                    add("No evidence available for this section.", "meta")
-                continue
-            for url in info.get("source_urls") or []:
-                if isinstance(url, str) and url.startswith(("http://", "https://")):
-                    sources.setdefault(url, []).append(title)
-            for k, label in [
-                ("tagline", "Positioning"),
-                ("target_customers", "Target customers"),
-                ("primary_use_cases", "Use cases"),
-                ("key_differentiators", "Differentiators"),
-                ("tech_stack_signals", "Technology signals"),
-                ("pricing_model", "Pricing model"),
-                ("overall_sentiment", "Overall sentiment"),
-                ("key_themes", "Themes"),
-                ("growth_signal", "Hiring trend"),
-                ("total_open_roles", "Open roles"),
-                ("top_departments", "Departments"),
-            ]:
-                field(label, info.get(k))
-            if key == "pricing":
-                if (
-                    info.get("source_urls")
-                    and company
-                    and str(company.website) in info["source_urls"]
-                ):
-                    add(
-                        "The pricing page was unavailable. Pricing evidence comes from the homepage.",
-                        "meta",
-                    )
-                for flag, label in [
-                    ("has_free_tier", "Free plan"),
-                    ("has_enterprise_tier", "Enterprise plan"),
-                ]:
-                    if flag in info:
-                        add(
-                            label + (" offered" if info[flag] else " not identified"),
-                            "meta",
-                        )
-            for group, columns in [
-                ("tiers", ["tier_name", "price", "billing_cycle", "key_features"]),
-                (
-                    "items",
-                    ["headline", "source", "published_at", "sentiment", "summary"],
-                ),
-                (
-                    "postings",
-                    ["title", "department", "location", "posted_at", "inferred_skills"],
-                ),
-            ]:
-                if group in info and not info[group]:
-                    add(
-                        {
-                            "tiers": "No published plans identified.",
-                            "items": "No relevant articles identified.",
-                            "postings": "No individual postings identified.",
-                        }[group],
-                        "meta",
-                    )
-                for row in info.get(group) or []:
-                    if isinstance(row, dict):
-                        add(row.get(columns[0]), "label")
-                        add(
-                            "   /   ".join(
-                                _text(row[c]) for c in columns[1:-1] if row.get(c)
-                            ),
-                            "meta",
-                        )
-                        if row.get(columns[-1]):
-                            story[-1].keepWithNext = True
-                            add(row.get(columns[-1]))
-            if "confidence" in info:
-                add(f"Extraction confidence   {_text(info['confidence'])} / 1", "meta")
-
-        add("Detected Changes", "section")
-        if not changes:
-            add("No changes were supplied for this report.", "meta")
-        for event in changes or []:
-            when = event.created_at.strftime("%d %b %Y") if event.created_at else ""
-            add(
-                f"{event.category}   /   {event.impact_score or 'Unknown'} impact   /   {when}",
-                "label",
-            )
-            add(event.summary)
-            field("Added", event.added_content)
-            field("Removed", event.removed_content)
-        add("SWOT Analysis", "section")
-        swot = data.get("swot") or {}
-        for key in ("strengths", "weaknesses", "opportunities", "threats"):
-            structured = swot.get(key) if isinstance(swot, dict) else None
-            narrative = getattr(report, key, None)
-            field(key.title(), narrative or structured or "No evidence available.")
-            if narrative and isinstance(structured, list):
-                for point in structured:
-                    if _text(point).casefold() not in narrative.casefold():
-                        add("•  " + _text(point))
-        if data.get("recommendations"):
-            add("Strategic Recommendations", "section")
-            for i, item in enumerate(data["recommendations"], 1):
-                add(f"{i}.  {_recommendation(item)}")
-        if sources:
-            add("Sources reviewed", "section")
-            for url, sections in sources.items():
-                field(" / ".join(dict.fromkeys(sections)), url)
+        content = build_content(report, changes)
+        self.regular, self.bold = _fonts()
+        story: list[Any] = [
+            _paragraph(content.company, self.bold, 26, BLUE, after=6),
+            _paragraph("  ·  ".join(filter(None, (content.website, content.date))), self.regular, 9, GREY),
+        ]
+        for section in content.sections:
+            story.append(_paragraph(section.title, self.bold, 15, before=16, after=5, keep=True))
+            for block in section.blocks:
+                if block.title:
+                    story.append(_paragraph(block.title, self.bold, before=6, after=3, keep=True))
+                story += self._draw(block)
+        story.append(_paragraph(ABOUT, self.regular, 9, GREY, before=16))
 
         def page(canvas: Any, doc: Any) -> None:
             canvas.saveState()
-            canvas.setFillColor(HexColor(blue))
-            canvas.setFont(bold, 9)
-            canvas.drawString(52, A4[1] - 42, "COMPETITOR INTELLIGENCE")
-            canvas.setStrokeColor(HexColor("#B9CDD4"))
-            canvas.line(52, A4[1] - 53, A4[0] - 52, A4[1] - 53)
-            canvas.setFont(regular, 8)
-            canvas.drawString(52, 32, report.id)
-            canvas.drawRightString(A4[0] - 52, 32, f"{date}     /     {doc.page}")
+            canvas.setStrokeColor(LINE)
+            canvas.line(50, 46, A4[0] - 50, 46)
+            canvas.setFillColor(GREY)
+            canvas.setFont(self.regular, 8)
+            canvas.drawString(50, 32, f"{content.company}, competitor report")
+            canvas.drawRightString(A4[0] - 50, 32, f"Page {doc.page}")
             canvas.restoreState()
 
         buffer = BytesIO()
-        document = SimpleDocTemplate(
+        SimpleDocTemplate(
             buffer,
             pagesize=A4,
-            title=f"{name} | Competitor Intelligence",
-            leftMargin=46,
-            rightMargin=46,
-            topMargin=64,
-            bottomMargin=52,
-        )
-        document.build(story, onFirstPage=page, onLaterPages=page)
+            title=f"{content.company}: competitor report",
+            leftMargin=44,
+            rightMargin=44,
+            topMargin=48,
+            bottomMargin=56,
+        ).build(story, onFirstPage=page, onLaterPages=page)
         file_path.write_bytes(buffer.getvalue())
+
+    def _draw(self, block: Block) -> list[Any]:
+        regular, bold = self.regular, self.bold
+        match block.kind:
+            case "text":
+                return [_paragraph(text, regular, after=6) for text in block.items]
+            case "note":
+                return [_paragraph(text, regular, 9, GREY) for text in block.items]
+            case "list":
+                return [_paragraph(text, regular, bullet="•", after=3) for text in block.items]
+            case "steps":
+                return [
+                    part
+                    for number, (title, text) in enumerate(block.items, 1)
+                    for part in (
+                        _paragraph(title or text, bold if title else regular, bullet=f"{number}.",
+                                   after=2, keep=bool(title and text)),
+                        # An empty bullet keeps the text in line with its title.
+                        *([_paragraph(text, regular, bullet=" ", after=7)] if title and text else []),
+                    )
+                ]
+            case "facts":
+                rows = [
+                    [_paragraph(label, regular, color=GREY), _paragraph(value, regular)]
+                    for label, value in block.items
+                ]
+                return [self._table(rows, [0.33, 0.67], [("LEFTPADDING", (0, 0), (0, -1), 0)])]
+            case "table":
+                rows = [[_paragraph(column, bold, 9) for column in block.columns]]
+                for first, *rest in block.items:
+                    rows.append([_paragraph(first, bold, 9)] + [self._cell(cell) for cell in rest])
+                return [self._table(rows, [0.23, 0.2, 0.17, 0.4], [
+                    ("BACKGROUND", (0, 0), (-1, 0), PANEL),
+                    ("LINEBELOW", (0, 0), (-1, -1), 0.6, LINE),
+                ], repeatRows=1)]
+            case "cards":
+                parts = []
+                for card in block.items:
+                    lines = [
+                        (card.meta, 9, GREY),
+                        (card.text, 10, INK),
+                        (f"Before: {card.before}" if card.before else "", 10, INK),
+                        (f"{'After' if card.before else 'Added'}: {card.after}" if card.after else "", 10, INK),
+                    ]
+                    lines = [line for line in lines if line[0]]
+                    parts.append(_paragraph(card.title, bold, before=5, after=2, keep=bool(lines)))
+                    parts += [_paragraph(text, regular, size, color, after=3) for text, size, color in lines]
+                return parts
+            case "swot":
+                return [
+                    part
+                    for heading, _, points in block.items
+                    for part in (
+                        _paragraph(heading, bold, before=6, after=3, keep=True),
+                        *(_paragraph(point, regular, bullet="•", after=3) for point in points),
+                    )
+                ]
+        raise ValueError(f"Unknown block kind: {block.kind}")
+
+    def _cell(self, cell: str | list[str]) -> list[Paragraph]:
+        if isinstance(cell, list) and cell:
+            return [_paragraph(text, self.regular, 9, bullet="•", after=1) for text in cell]
+        return [_paragraph(cell or "Not stated", self.regular, 9)]
+
+    @staticmethod
+    def _table(rows: list[Any], shares: list[float], style: list[Any], **options: Any) -> Table:
+        width = A4[0] - 100
+        return Table(
+            rows,
+            colWidths=[share * width for share in shares],
+            style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), *style]),
+            spaceBefore=3,
+            spaceAfter=7,
+            splitInRow=1,
+            **options,
+        )

@@ -44,6 +44,8 @@ export const PAGE_KINDS = [
   { id: 'careers', label: 'Jobs' },
   { id: 'blog', label: 'Blog or news' },
   { id: 'docs', label: 'Help or docs' },
+  { id: 'fees', label: 'Fees and charges' },
+  { id: 'terms', label: 'Terms' },
 ]
 
 export const MAX_WATCHED_PAGES = 8

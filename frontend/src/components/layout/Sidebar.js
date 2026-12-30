@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
+  BadgeCheck,
   Bell,
   ChartColumn,
   ChartLine,
@@ -11,6 +12,7 @@ import {
   House,
   MessageCircleQuestion,
   Radar,
+  Receipt,
   Scale,
   Settings,
   Store,
@@ -25,6 +27,8 @@ const NAVIGATION = [
   { name: 'Monitoring', href: '/monitoring', Icon: Radar },
   { name: 'Compare', href: '/compare', Icon: Scale },
   { name: 'Price history', href: '/prices', Icon: ChartLine },
+  { name: 'True cost', href: '/true-cost', Icon: Receipt },
+  { name: 'Promise check', href: '/promises', Icon: BadgeCheck },
   { name: 'Ask your data', href: '/ask', Icon: MessageCircleQuestion },
   { name: 'Reports', href: '/reports', Icon: FileText },
   { name: 'Analytics', href: '/analytics', Icon: ChartColumn },
