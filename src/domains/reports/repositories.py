@@ -81,6 +81,21 @@ class ReportRepository:
         result = await self.db.execute(statement)
         return {report.competitor_id: report for report in result.scalars().all()}
 
+    async def get_unfinished_findings(self, competitor_id: str, since: datetime) -> str | None:
+        """Returns what the newest report had collected when it is recent and unfinished."""
+        statement = (
+            select(Report.status, Report.raw_ai_response)
+            .where(
+                Report.competitor_id == competitor_id,
+                Report.raw_ai_response.is_not(None),
+                Report.created_at >= since,
+            )
+            .order_by(Report.created_at.desc())
+            .limit(1)
+        )
+        row = (await self.db.execute(statement)).first()
+        return row.raw_ai_response if row and row.status != REPORT_STATUS_COMPLETED else None
+
     async def count_by_competitor(self, competitor_id: str) -> int:
         """Returns the total number of reports for a competitor.
 

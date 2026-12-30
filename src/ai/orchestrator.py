@@ -24,8 +24,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import structlog
+from datetime import datetime, timedelta, timezone
 
+import structlog
+from pydantic import BaseModel
+
+from src.ai.agents.base import BaseAgent
 from src.ai.agents.hiring import HiringAgent
 from src.ai.agents.news import NewsAgent
 from src.ai.agents.pricing import PricingAgent
@@ -33,12 +37,17 @@ from src.ai.agents.report_generation import ReportGenerationAgent
 from src.ai.agents.research import ResearchAgent
 from src.ai.clients.shared_pages import SharedPages
 from src.ai.schemas import (
+    AgentInput,
     HiringAgentInput,
+    HiringAgentOutput,
     NewsAgentInput,
+    NewsAgentOutput,
     OrchestratorResult,
     PricingAgentInput,
+    PricingAgentOutput,
     ReportGenerationAgentInput,
     ResearchAgentInput,
+    ResearchAgentOutput,
 )
 from src.domains.competitors.watching import pricing_url
 from src.domains.reports.repositories import ReportRepository
@@ -48,6 +57,16 @@ logger = structlog.get_logger(__name__)
 
 #: What each parallel agent contributes, in the order the agents are run.
 SIGNAL_LABELS = ("website overview", "recent news", "pricing", "hiring")
+
+#: The same steps as they are named in the stored findings, with their types.
+FINDINGS = {
+    "research": ResearchAgentOutput,
+    "news": NewsAgentOutput,
+    "pricing": PricingAgentOutput,
+    "hiring": HiringAgentOutput,
+}
+#: Findings of a report that failed at its last step are used again for this long.
+FINDINGS_LIFETIME = timedelta(hours=24)
 
 
 class IntelligenceOrchestrator:
@@ -144,11 +163,16 @@ class IntelligenceOrchestrator:
         # ----------------------------------------------------------------
         self._log.info("Running parallel agents")
 
+        saved = await self._saved_findings(pricing_input)
+
+        async def findings(name: str, agent: BaseAgent, agent_input: AgentInput) -> BaseModel:
+            return saved.get(name) or await agent.run(agent_input)
+
         outcomes = await asyncio.gather(
-            self._research_agent.run(research_input),
-            self._news_agent.run(news_input),
-            self._pricing_agent.run(pricing_input),
-            self._hiring_agent.run(hiring_input),
+            findings("research", self._research_agent, research_input),
+            findings("news", self._news_agent, news_input),
+            findings("pricing", self._pricing_agent, pricing_input),
+            findings("hiring", self._hiring_agent, hiring_input),
             return_exceptions=True,
         )
         failures = [outcome for outcome in outcomes if isinstance(outcome, BaseException)]
@@ -185,7 +209,16 @@ class IntelligenceOrchestrator:
             hiring=hiring_result,
         )
 
-        report_output = await self._report_agent.run(report_input)
+        try:
+            report_output = await self._report_agent.run(report_input)
+        except AIExecutionException:
+            # The next attempt then needs one request instead of five.
+            report.raw_ai_response = json.dumps(
+                {**report_input.model_dump(mode="json"), "pricing_url": pricing_input.pricing_url},
+                ensure_ascii=False,
+            )
+            await self.repository.update(report)
+            raise
         self._log.info("Report generation agent completed")
 
         # Stated by the application, not left to the model, so it is always there.
@@ -231,3 +264,22 @@ class IntelligenceOrchestrator:
 
         self._log.info("Orchestrator pipeline completed successfully")
         return result
+
+    async def _saved_findings(self, wanted: PricingAgentInput) -> dict[str, BaseModel]:
+        """Returns the finished steps of a recent report that failed at its last step."""
+        raw = await self.repository.get_unfinished_findings(
+            wanted.competitor_id, datetime.now(timezone.utc) - FINDINGS_LIFETIME
+        )
+        try:
+            stored = json.loads(raw) if isinstance(raw, str) else {}
+            if (stored.get("competitor_url"), stored.get("pricing_url")) != (
+                wanted.competitor_url,
+                wanted.pricing_url,
+            ):
+                return {}
+            found = {name: kind.model_validate(stored[name]) for name, kind in FINDINGS.items() if stored.get(name)}
+        except (ValueError, AttributeError):
+            return {}
+        if found:
+            self._log.info("Using findings of an unfinished report", steps=list(found))
+        return found

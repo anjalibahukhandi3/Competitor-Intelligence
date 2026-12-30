@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from src.ai.agents.base import BaseAgent
+from src.ai.agents.search_results import usable_results
 from src.ai.clients.gemini import GeminiClient
 from src.ai.clients.tavily import TavilyClient
 from src.ai.schemas import HiringAgentInput, HiringAgentOutput
@@ -36,10 +37,11 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
     async def _execute(self, input: HiringAgentInput) -> HiringAgentOutput:  # noqa: A002
         """Query Tavily for careers/jobs and analyze growth signals using Gemini."""
         search_query = f"{input.competitor_name} careers open positions job listings hiring"
-        search_results = await self.tavily.search(
+        found = await self.tavily.search(
             query=search_query,
             max_results=5,
         )
+        search_results = usable_results(found)
 
         formatted_results = json.dumps(search_results, indent=2)
 
@@ -66,8 +68,8 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
             schema_class=HiringAgentOutput,
             system_prompt=system_prompt,
         )
-        found = {r["url"] for r in search_results if r.get("url")}
-        result.source_urls = [url for url in dict.fromkeys(result.source_urls) if url in found]
+        addresses = {r["url"] for r in search_results if r.get("url")}
+        result.source_urls = [url for url in dict.fromkeys(result.source_urls) if url in addresses]
         own_pages = (input.competitor_url, *CAREER_PAGE_HOSTS)
         if not any(is_same_site(url, page) for url in result.source_urls for page in own_pages):
             result.total_open_roles = None

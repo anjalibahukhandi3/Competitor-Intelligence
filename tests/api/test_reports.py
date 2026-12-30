@@ -20,16 +20,42 @@ Guard-rail tests
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
+from src.ai.exceptions import GeminiException
+from src.ai.orchestrator import IntelligenceOrchestrator
+from src.ai.schemas import (
+    HiringAgentOutput,
+    NewsAgentOutput,
+    PricingAgentOutput,
+    ReportGenerationAgentOutput,
+    ResearchAgentOutput,
+)
 from src.database import async_session_maker
 from src.domains.reports.models import Report
+from src.domains.reports.repositories import ReportRepository
 from src.domains.reports.services import UNFINISHED_REPORT_LIMIT
 from src.main import app
+from tests.ai.test_orchestrator import (
+    make_mock_hiring_output,
+    make_mock_news_output,
+    make_mock_pricing_output,
+    make_mock_report_output,
+    make_mock_research_output,
+)
+
+AGENT_OUTPUTS = {
+    ResearchAgentOutput: make_mock_research_output,
+    NewsAgentOutput: make_mock_news_output,
+    PricingAgentOutput: make_mock_pricing_output,
+    HiringAgentOutput: make_mock_hiring_output,
+    ReportGenerationAgentOutput: make_mock_report_output,
+}
 
 pytestmark = pytest.mark.usefixtures("test_database")
 
@@ -428,3 +454,40 @@ async def test_report_index_fails_abandoned_reports_of_the_caller_only(auth_cont
             select(Report.status).where(Report.competitor_id == other["id"])
         )
         assert set(statuses) == {"pending"}
+
+
+async def test_a_report_that_failed_at_its_last_step_is_finished_with_one_request(
+    auth_context, monkeypatch
+):
+    client, _, token, competitor = auth_context
+    headers = {"Authorization": f"Bearer {token}"}
+    asked = []
+    last_step_fails = True
+
+    async def answer(self, prompt, schema_class, system_prompt="", retries=5):
+        asked.append(schema_class.__name__)
+        if schema_class is ReportGenerationAgentOutput and last_step_fails:
+            raise GeminiException("busy")
+        return AGENT_OUTPUTS[schema_class]()
+
+    monkeypatch.setattr("src.ai.clients.gemini.GeminiClient.extract_structured", answer)
+    monkeypatch.setattr(
+        "src.ai.clients.firecrawl.FirecrawlClient.scrape", AsyncMock(return_value={"markdown": "Pro $49"})
+    )
+    monkeypatch.setattr("src.ai.clients.tavily.TavilyClient.search", AsyncMock(return_value=[]))
+
+    async def run() -> None:
+        started = await client.post(f"/reports/trigger/{competitor['id']}", headers=headers)
+        async with async_session_maker() as session:
+            await IntelligenceOrchestrator(
+                started.json()["report_id"], ReportRepository(session)
+            ).run_pipeline()
+
+    with pytest.raises(GeminiException):
+        await run()
+    assert len(asked) == 5
+
+    asked.clear()
+    last_step_fails = False
+    await run()
+    assert asked == ["ReportGenerationAgentOutput"]

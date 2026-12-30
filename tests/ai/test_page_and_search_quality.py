@@ -10,6 +10,7 @@ import pytest
 from src.ai.agents.hiring import HiringAgent
 from src.ai.agents.news import NewsAgent
 from src.ai.agents.pricing import PricingAgent
+from src.ai.agents.search_results import usable_results
 from src.ai.clients.shared_pages import SharedPages
 from src.ai.clients.tavily import TavilyClient
 from src.ai.exceptions import FirecrawlException
@@ -162,3 +163,19 @@ async def test_search_sends_the_date_limit_only_when_asked(monkeypatch) -> None:
     assert (news["topic"], news["start_date"]) == ("news", oldest.isoformat())
     assert general["topic"] == "general" and "start_date" not in general
     assert "api_key" not in news and requests[0].headers["Authorization"] == "Bearer key"
+
+
+@pytest.mark.parametrize(
+    ("address", "usable"),
+    [
+        ("https://in.linkedin.com/posts/asha-rao_hiring-1", False),
+        ("https://www.linkedin.com/in/asha-rao", False),
+        ("https://www.linkedin.com/company/acme/jobs", True),
+        ("https://news.com/topic/acme", False),
+        ("https://news.com/tag/upi/", False),
+        ("https://news.com/2026/acme-topics-explained", True),
+        ("https://news.com/posts/acme", True),
+    ],
+)
+def test_collections_and_personal_pages_are_not_sources(address, usable) -> None:
+    assert bool(usable_results([{"url": address}])) is usable

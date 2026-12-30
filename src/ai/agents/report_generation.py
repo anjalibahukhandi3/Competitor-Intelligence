@@ -63,6 +63,8 @@ class ReportGenerationAgent(
             f"State a cause only when the signals state it, and keep their exact meaning: interest paid daily "
             f"is not daily compounding, and money that still needs approval is not secured. "
             f"Give bad news and doubts the same weight as good news. "
+            f"Base no weakness, threat or recommendation on a few user reports or on a source that calls "
+            f"itself unofficial. Give a rank together with the size or share behind it when known. "
             f"Use plain words and short sentences a shop owner would understand, without business jargon. "
             f"Never invent prices, sources or jobs. "
             f"The reader's company is not described, so never claim to know what it does. "

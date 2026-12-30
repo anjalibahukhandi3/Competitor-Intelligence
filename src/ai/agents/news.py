@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from src.ai.agents.base import BaseAgent
+from src.ai.agents.search_results import usable_results
 from src.ai.clients.gemini import GeminiClient
 from src.ai.clients.tavily import TavilyClient
 from src.ai.schemas import NewsAgentInput, NewsAgentOutput, NewsItem
@@ -41,12 +42,13 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
     async def _execute(self, input: NewsAgentInput) -> NewsAgentOutput:  # noqa: A002
         """Query Tavily for news and analyze sentiment / themes using Gemini."""
         search_query = f"{input.competitor_name} company news"
-        search_results = await self.tavily.search(
+        found = await self.tavily.search(
             query=search_query,
             days=input.days_back,
             topic="news",
             max_results=10,
         )
+        search_results = usable_results(found)
 
         formatted_results = json.dumps(search_results, indent=2)
 
@@ -59,6 +61,9 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
             f"thing with a similar name, and results that only mention it in passing. Return one item for each event: when several articles report the same event, "
             f"use the most detailed one and give the others' important facts in its summary. Extract individual news items with "
             f"headlines, sources, the published_date given (null when there is none), the url copied exactly, sentiment, and short summaries. "
+            f"Compare the date with the text. When the text is about an earlier time, such as figures of years "
+            f"ago, leave the result out. Leave out outage trackers and status pages built from user reports. "
+            f"When a source gives a rank, add the size or share behind it, and mention losses it states. "
             f"Report bad news and open conditions as carefully as good news: a deal that still needs approval is "
             f"planned, not secured, and a mixed story is not positive. "
             f"Classify overall media sentiment and extract recurring themes."

@@ -40,7 +40,8 @@ class ResearchAgent(BaseAgent[ResearchAgentInput, ResearchAgentOutput]):
             f"Text of the page:\n"
             f"{readable_text(markdown_content)[:PAGE_TEXT_LIMIT]}\n\n"
             f"Extract and analyze {input.competitor_name}'s product offerings, value proposition, "
-            f"tech stack signals, target customers, and key differentiators."
+            f"tech stack signals, target customers, and key differentiators. "
+            f"A customer's quote or review on the page is an opinion, not a feature or a fact."
         )
 
         system_prompt = (
