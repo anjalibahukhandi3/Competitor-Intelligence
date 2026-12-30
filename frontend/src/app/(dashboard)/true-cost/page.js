@@ -14,7 +14,7 @@ import Tabs from '@/components/ui/Tabs'
 import { useLoad } from '@/hooks/useLoad'
 import { useRefreshWhile } from '@/hooks/useRefreshWhile'
 import { competitorsApi, feesApi } from '@/services/api'
-import { USES, formatMoney, trueCost } from '@/utils/trueCost'
+import { USES, formatMoney, trueCosts } from '@/utils/trueCost'
 
 /** Also reads the competitors, for the pages each one is watched on. */
 async function loadFees() {
@@ -28,6 +28,7 @@ export default function TrueCostPage() {
   const { data, error, loading, reload } = useLoad(loadFees)
   const [chosenUse, setChosenUse] = useState(null)
   const [values, setValues] = useState(() => Object.fromEntries(USES.map((use) => [use.id, startValues(use)])))
+  const [included, setIncluded] = useState([])
   const [choosingPages, setChoosingPages] = useState(null)
 
   const companies = data?.companies ?? []
@@ -38,7 +39,9 @@ export default function TrueCostPage() {
   const inputs = use && values[use.id]
 
   const costs = use
-    ? companies.map((company) => ({ company, cost: trueCost(company.fees, use.id, inputs) }))
+    ? companies.flatMap((company) =>
+        trueCosts(company.fees, use.id, inputs, included).map((cost) => ({ company, cost }))
+      )
     : []
   // Totals in different currencies can't be ranked, so only the most common one is.
   const known = costs.filter(({ cost }) => cost.lines.length)
@@ -48,7 +51,12 @@ export default function TrueCostPage() {
     .filter(({ cost }) => cost.currency === currency)
     .sort((a, b) => a.cost.lacksInterest - b.cost.lacksInterest || a.cost.low + a.cost.high - b.cost.low - b.cost.high)
   const longest = Math.max(0, ...ranked.map(({ cost }) => cost.high))
-  const unranked = costs.filter((entry) => !ranked.includes(entry))
+  const undecided = costs.filter(({ cost }) => !cost.lines.length && cost.conditional.length)
+  const shown = [...ranked, ...undecided]
+  const absent = companies.filter((company) => !shown.some((entry) => entry.company === company))
+
+  const include = (id, isIncluded) =>
+    setIncluded((ids) => (isIncluded ? [...ids, id] : ids.filter((other) => other !== id)))
 
   const readFees = async ({ competitor_id }) => {
     try {
@@ -99,13 +107,21 @@ export default function TrueCostPage() {
                   </div>
                 )}
                 <ol>
-                  {ranked.map(({ company, cost }) => (
-                    <CostRow key={company.competitor_id} company={company} cost={cost} longest={longest} period={use.period} />
+                  {shown.map(({ company, cost }) => (
+                    <CostRow
+                      key={`${company.competitor_id}|${cost.key}`}
+                      company={company}
+                      cost={cost}
+                      longest={longest}
+                      period={use.period}
+                      included={included}
+                      onInclude={include}
+                    />
                   ))}
                 </ol>
-                {unranked.length > 0 && (
+                {absent.length > 0 && (
                   <p className="pt-4 text-sm text-muted">
-                    No comparable fee found for {unranked.map(({ company }) => company.company_name).join(', ')}.
+                    No comparable fee found for {absent.map(({ company_name }) => company_name).join(', ')}. That does not mean it is free.
                   </p>
                 )}
                 <p className="pt-4 text-sm text-muted">

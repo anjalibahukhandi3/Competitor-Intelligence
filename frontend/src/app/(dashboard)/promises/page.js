@@ -98,7 +98,8 @@ function CompanyPromises({ company }) {
             {pluralize(company.reviews_read, 'App Store review')}
             {company.reviews_from &&
               ` from ${formatDate(company.reviews_from)} to ${formatDate(company.reviews_to)}`}
-            {company.rating !== null && `, ${company.rating} stars on average`}. Checked {formatDate(company.checked_at)}.
+            {company.app_name && ` of ${company.app_name}`}. Checked {formatDate(company.checked_at)}.
+            {company.rating !== null && ` Its overall App Store rating is ${company.rating} out of 5.`}
           </p>
           {promises.length ? (
             <ul>

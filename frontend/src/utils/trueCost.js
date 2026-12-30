@@ -63,51 +63,100 @@ function timesDue({ when }, use, { amount, months, payment }) {
 function charge(fee, value, use, inputs) {
   if (isInterest(fee)) return loanInterest(inputs.amount, inputs.months, value * YEARLY_RATES[fee.charge])
   if (fee.charge === 'fixed') return value * timesDue(fee, use, inputs)
-  const share = (inputs.amount * value) / 100
-  return Math.min(Math.max(share, fee.minimum ?? 0), fee.maximum ?? Infinity)
+  // The least and the most a fee comes to hold for each payment, not for a month of sales.
+  const payments = use === 'merchant' ? inputs.amount / inputs.payment : 1
+  const share = (inputs.amount / payments) * (value / 100)
+  return payments * Math.min(Math.max(share, fee.minimum ?? 0), fee.maximum ?? Infinity)
+}
+
+/** Whether a fee can be worked out from what the visitor entered. */
+function isCountable(fee, use, inputs) {
+  if (!timesDue(fee, use, inputs) || (fee.low === null && fee.high === null)) return false
+  // A card has no amount to take a percentage of, and interest needs a loan.
+  return fee.charge === 'fixed' || (isInterest(fee) ? use === 'loan' : use !== 'card')
+}
+
+/** Fees that replace each other, such as the rates for UPI and for cards, share a key. */
+function alternativeKey(fee, use) {
+  // A visitor who ticks a condition says that the fee comes on top.
+  if (fee.condition) return fee.id
+  if (isInterest(fee)) return 'interest'
+  if (use === 'merchant' && fee.when === 'always') return 'rate'
+  return `${fee.when} ${fee.name.trim().toLowerCase()}`
+}
+
+/** Pairs of a key and its items, in the order the keys first appear. */
+function groupBy(items, getKey) {
+  const groups = new Map()
+  for (const item of items) {
+    const key = getKey(item)
+    groups.set(key, [...(groups.get(key) ?? []), item])
+  }
+  return [...groups]
+}
+
+/** Every way to take one fee from each group. */
+const combinations = (groups) =>
+  groups.reduce((sets, group) => sets.flatMap((set) => group.map((fee) => [...set, fee])), [[]])
+
+/** Fees without a product name belong to the company's only product, when there is just one. */
+function byProduct(fees) {
+  const products = groupBy(fees, (fee) => fee.product.trim())
+  const named = products.filter(([name]) => name)
+  return named.length === 1 ? [[named[0][0], fees]] : products
 }
 
 /**
- * Adds up one company's fees for one use.
+ * Totals for one use, one for each product a customer could pick. A product
+ * with several rates, of which a customer pays only one, gives several totals.
  *
- * `low` and `high` differ when the company gives a range or only "up to".
- * `extras` are fees that depend on something the visitor didn't say, such as
- * paying late. GST is added to Indian fees published without it. `lacksInterest` marks a loan total that is only a minimum.
+ * Fees with a condition are left out until their id is in `included`, because
+ * only the visitor knows whether the condition applies.
+ *
+ * In each total `low` and `high` differ when the company gives a range or only
+ * "up to", and `isMinimum` marks a "from" price. `conditional` are the fees to
+ * choose, and `extras` those that can't be worked out here, such as paying late.
+ * `lacksInterest` marks a loan total that is only its fees.
  */
-export function trueCost(fees, use, inputs) {
-  const relevant = fees.filter((fee) => fee.use === use)
-  const currency = relevant.find((fee) => fee.currency)?.currency ?? 'INR'
-  const lines = []
-  const extras = []
-
-  for (const fee of relevant) {
-    const isCounted =
-      timesDue(fee, use, inputs) > 0 &&
-      (fee.low !== null || fee.high !== null) &&
-      // A card has no amount to take a percentage of, and interest needs a loan.
-      (fee.charge === 'fixed' || (isInterest(fee) ? use === 'loan' : use !== 'card'))
-    if (!isCounted) {
-      extras.push(fee)
-      continue
+export function trueCosts(fees, use, inputs, included = []) {
+  return byProduct(fees.filter((fee) => fee.use === use)).flatMap(([product, own]) => {
+    const countable = own.filter((fee) => isCountable(fee, use, inputs))
+    const counted = countable.filter((fee) => !fee.condition || included.includes(fee.id))
+    const groups = groupBy(counted, (fee) => alternativeKey(fee, use)).map(([, group]) => group)
+    const currency = own.find((fee) => fee.currency)?.currency ?? 'INR'
+    const shared = {
+      product,
+      currency,
+      conditional: countable.filter((fee) => fee.condition),
+      extras: own.filter((fee) => !countable.includes(fee)),
     }
-    const tax = fee.tax_extra && currency === 'INR' ? 1 + GST : 1
-    lines.push({
-      fee,
-      hasTax: tax > 1,
-      low: charge(fee, fee.low ?? 0, use, inputs) * tax,
-      high: charge(fee, fee.high ?? fee.low, use, inputs) * tax,
-    })
-  }
 
-  const sum = (key) => lines.reduce((total, line) => total + line[key], 0)
-  return {
-    lines,
-    extras,
-    currency,
-    low: sum('low'),
-    high: sum('high'),
-    lacksInterest: use === 'loan' && lines.length > 0 && !lines.some(({ fee }) => isInterest(fee)),
-  }
+    return combinations(groups).map((set) => {
+      const lines = set.map((fee) => {
+        const tax = fee.tax_extra && currency === 'INR' ? 1 + GST : 1
+        return {
+          fee,
+          hasTax: tax > 1,
+          low: charge(fee, fee.low ?? 0, use, inputs) * tax,
+          high: charge(fee, fee.high ?? fee.low, use, inputs) * tax,
+        }
+      })
+      const sum = (key) => lines.reduce((total, line) => total + line[key], 0)
+      return {
+        ...shared,
+        key: [product, ...set.map(({ id }) => id)].join('|'),
+        variant: set
+          .filter((fee) => groups.some((group) => group.length > 1 && group.includes(fee)))
+          .map(({ name }) => name)
+          .join(', '),
+        lines,
+        low: sum('low'),
+        high: sum('high'),
+        isMinimum: lines.some(({ fee }) => fee.high === null),
+        lacksInterest: use === 'loan' && lines.length > 0 && !lines.some(({ fee }) => isInterest(fee)),
+      }
+    })
+  })
 }
 
 export function formatMoney(amount, currency = 'INR') {
@@ -128,7 +177,7 @@ export function describeFee({ low, high, minimum, maximum, charge: kind, currenc
   const unit = { percent: '%', percent_per_month: '% a month', percent_per_year: '% a year' }[kind]
   const show = (value) => (unit ? `${value}${unit}` : formatMoney(value, currency ?? undefined))
   const figure =
-    low === null ? `up to ${show(high)}` : high === null || low === high ? show(low) : `${unit ? low + '%' : show(low)} to ${show(high)}`
+    low === null ? `up to ${show(high)}` : high === null ? `from ${show(low)}` : low === high ? show(low) : `${unit ? low + '%' : show(low)} to ${show(high)}`
   return [
     figure,
     minimum ? `at least ${formatMoney(minimum, currency ?? undefined)}` : '',

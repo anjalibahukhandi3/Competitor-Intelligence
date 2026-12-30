@@ -8,9 +8,10 @@ const WHEN = {
   optional: 'Only if you choose it',
 }
 
-/** One company's total for the chosen use, with the fees behind it. */
-export default function CostRow({ company, cost, longest, period }) {
-  const { lines, extras, low, high, currency, lacksInterest } = cost
+/** The total for one product of a company, with the fees behind it. */
+export default function CostRow({ company, cost, longest, period, included, onInclude }) {
+  const { product, variant, lines, conditional, extras, low, high, currency, isMinimum, lacksInterest } = cost
+  const notCounted = [...conditional.filter(({ id }) => !included.includes(id)), ...extras]
   const share = (amount) => `${longest ? Math.max((amount / longest) * 100, amount > 0 ? 1 : 0) : 0}%`
 
   return (
@@ -19,19 +20,50 @@ export default function CostRow({ company, cost, longest, period }) {
         <h3 className="text-base">
           {company.company_name}
           {company.is_own_company && <span className="font-normal text-muted"> (you)</span>}
+          {(product || variant) && (
+            <span className="block text-sm font-normal text-muted">{[product, variant].filter(Boolean).join(': ')}</span>
+          )}
         </h3>
-        <p className="tabular-nums">
-          <span className="text-lg font-semibold">{formatRange(low, high, currency)}</span>{' '}
-          <span className="text-sm text-muted">{lacksInterest ? 'plus interest' : period}</span>
-        </p>
+        {lines.length ? (
+          <p className="tabular-nums">
+            <span className="text-lg font-semibold">{formatRange(low, high, currency)}</span>{' '}
+            <span className="text-sm text-muted">
+              {isMinimum && 'or more '}
+              {lacksInterest ? 'plus interest' : period}
+            </span>
+          </p>
+        ) : (
+          <p className="text-sm text-muted">Depends on the conditions below</p>
+        )}
       </div>
 
-      <div aria-hidden="true" className="relative mt-3 h-3 overflow-hidden rounded-full bg-panel">
-        <span className="absolute inset-y-0 left-0 rounded-full bg-key opacity-35 transition-[width] duration-300" style={{ width: share(high) }} />
-        <span className="absolute inset-y-0 left-0 rounded-full bg-key transition-[width] duration-300" style={{ width: share(low) }} />
-      </div>
+      {lines.length > 0 && (
+        <div aria-hidden="true" className="relative mt-3 h-3 overflow-hidden rounded-full bg-panel">
+          <span className="absolute inset-y-0 left-0 rounded-full bg-key opacity-35 transition-[width] duration-300" style={{ width: share(high) }} />
+          <span className="absolute inset-y-0 left-0 rounded-full bg-key transition-[width] duration-300" style={{ width: share(low) }} />
+        </div>
+      )}
       {lacksInterest && (
         <p className="mt-2 text-sm text-muted">No interest rate was found on the pages read, so only the fees are counted.</p>
+      )}
+
+      {conditional.length > 0 && (
+        <fieldset className="mt-3 text-sm">
+          <legend className="text-muted">Count these if they apply</legend>
+          {conditional.map((fee) => (
+            <label key={fee.id} className="mt-2 flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={included.includes(fee.id)}
+                onChange={(e) => onInclude(fee.id, e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-key"
+              />
+              <span>
+                {fee.name}, {describeFee(fee)} <span className="text-muted">({fee.condition})</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
       )}
 
       <details className="mt-3 text-sm">
@@ -41,11 +73,11 @@ export default function CostRow({ company, cost, longest, period }) {
             <Fee key={line.fee.id} fee={line.fee} amount={formatRange(line.low, line.high, currency)} hasTax={line.hasTax} />
           ))}
         </ul>
-        {extras.length > 0 && (
+        {notCounted.length > 0 && (
           <>
             <h4 className="mt-6 font-semibold">Not counted above</h4>
             <ul className="mt-3 space-y-4">
-              {extras.map((fee) => (
+              {notCounted.map((fee) => (
                 <Fee key={fee.id} fee={fee} note={WHEN[fee.when] ?? 'Depends on how you use it'} />
               ))}
             </ul>
@@ -65,7 +97,6 @@ function Fee({ fee, amount, hasTax, note }) {
           <span className="text-muted">
             {' '}
             {describeFee(fee)}
-            {fee.product && `, ${fee.product}`}
           </span>
         </p>
         <p className="shrink-0 text-right tabular-nums">
