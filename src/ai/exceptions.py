@@ -23,6 +23,10 @@ class GeminiException(AIExecutionException):
     pass
 
 
+class GeminiQuotaException(GeminiException):
+    """Raised when the day's Gemini requests are used up. Retrying helps only the next day."""
+
+
 class AIConfigurationException(AIExecutionException):
     """Raised for permanent configuration problems (missing or placeholder API keys).
 

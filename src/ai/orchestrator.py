@@ -31,6 +31,7 @@ from src.ai.agents.news import NewsAgent
 from src.ai.agents.pricing import PricingAgent
 from src.ai.agents.report_generation import ReportGenerationAgent
 from src.ai.agents.research import ResearchAgent
+from src.ai.clients.shared_pages import SharedPages
 from src.ai.schemas import (
     HiringAgentInput,
     NewsAgentInput,
@@ -67,10 +68,11 @@ class IntelligenceOrchestrator:
         self.repository = repository
         self._log = logger.bind(report_id=report_id)
 
-        # Agent instances — stateless, reusable
-        self._research_agent = ResearchAgent()
+        # Two agents read the homepage, which is fetched and paid for once.
+        pages = SharedPages()
+        self._research_agent = ResearchAgent(firecrawl_client=pages)
         self._news_agent = NewsAgent()
-        self._pricing_agent = PricingAgent()
+        self._pricing_agent = PricingAgent(firecrawl_client=pages)
         self._hiring_agent = HiringAgent()
         self._report_agent = ReportGenerationAgent()
 

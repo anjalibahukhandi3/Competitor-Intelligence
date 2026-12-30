@@ -70,6 +70,7 @@ class NewsItem(BaseModel):
         description="Inferred sentiment of the article relative to the competitor",
     )
     summary: str = Field(description="One-sentence summary of the news item")
+    url: str | None = Field(default=None, description="Address of the article, copied from the search result")
 
 
 class Recommendation(BaseModel):
@@ -84,8 +85,8 @@ class SWOTAnalysis(BaseModel):
 
     strengths: list[str] = Field(description="Internal strengths of the competitor")
     weaknesses: list[str] = Field(description="Internal weaknesses")
-    opportunities: list[str] = Field(description="External market opportunities they can exploit")
-    threats: list[str] = Field(description="Threats they pose to our business")
+    opportunities: list[str] = Field(description="Openings for the reader's own company")
+    threats: list[str] = Field(description="Threats they pose to the reader's company")
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +219,10 @@ class HiringAgentOutput(BaseModel):
         description="Leave empty — the application records the pages it read",
     )
     postings: list[JobPosting] = Field(description="All detected job postings")
-    total_open_roles: int = Field(description="Total count of active open roles found")
+    total_open_roles: int | None = Field(
+        default=None,
+        description="Open roles stated on the company's own careers page; null when not stated there",
+    )
     top_departments: list[str] = Field(description="Departments with the most open roles")
     growth_signal: Literal["hiring", "stable", "contracting", "unknown"] = Field(
         default="unknown",
@@ -237,8 +241,8 @@ class ReportGenerationAgentOutput(BaseModel):
     summary: str = Field(description="Executive summary of the full competitive analysis")
     strengths: str = Field(description="Competitor strengths (serialised for DB storage)")
     weaknesses: str = Field(description="Competitor weaknesses")
-    opportunities: str = Field(description="Market opportunities relative to them")
-    threats: str = Field(description="Threats they pose to us")
+    opportunities: str = Field(description="Openings for the reader's own company")
+    threats: str = Field(description="Threats they pose to the reader's company")
     pricing_analysis: str = Field(description="Narrative analysis of their pricing strategy")
     feature_analysis: str = Field(description="Product feature comparison narrative")
     market_position: str = Field(description="Assessment of their market positioning")

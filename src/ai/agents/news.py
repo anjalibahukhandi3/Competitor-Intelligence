@@ -9,6 +9,15 @@ from src.ai.clients.tavily import TavilyClient
 from src.ai.schemas import NewsAgentInput, NewsAgentOutput
 
 
+def _used_sources(result: NewsAgentOutput, search_results: list[dict[str, str]]) -> list[str]:
+    """Lists the articles behind the news items and drops addresses the search did not return."""
+    found = {row["url"] for row in search_results if row.get("url")}
+    for item in result.items:
+        if item.url not in found:
+            item.url = None
+    return list(dict.fromkeys(item.url for item in result.items if item.url))
+
+
 class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
     """Collects and analyses recent news coverage about the competitor via Tavily and Gemini.
 
@@ -27,21 +36,24 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
 
     async def _execute(self, input: NewsAgentInput) -> NewsAgentOutput:  # noqa: A002
         """Query Tavily for news and analyze sentiment / themes using Gemini."""
-        search_query = f"{input.competitor_name} news press release funding announcement product launch"
+        search_query = f"{input.competitor_name} company news"
         search_results = await self.tavily.search(
             query=search_query,
             days=input.days_back,
-            max_results=5,
+            topic="news",
+            max_results=10,
         )
 
         formatted_results = json.dumps(search_results, indent=2)
 
         prompt = (
             f"Competitor Name: {input.competitor_name}\n"
+            f"Competitor Website: {input.competitor_url}\n"
             f"Recency Window: {input.days_back} days\n\n"
             f"Raw Search Results from Tavily:\n{formatted_results}\n\n"
-            f"Analyze the search results for {input.competitor_name}. Extract individual news items with "
-            f"headlines, sources, publication dates (if found), sentiment, and one-sentence summaries. "
+            f"Analyze the search results for {input.competitor_name}. Leave out results about another company or "
+            f"thing with a similar name, and results that only mention it in passing. Merge repeats of one story. Extract individual news items with "
+            f"headlines, sources, the published_date given (null when there is none), the url copied exactly, sentiment, and one-sentence summaries. "
             f"Classify overall media sentiment and extract recurring themes."
         )
 
@@ -55,5 +67,5 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
             schema_class=NewsAgentOutput,
             system_prompt=system_prompt,
         )
-        result.source_urls = [r["url"] for r in search_results if r.get("url")]
+        result.source_urls = _used_sources(result, search_results)
         return result

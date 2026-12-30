@@ -49,14 +49,18 @@ class ReportGenerationAgent(
             f"Synthesize a comprehensive, executive-grade Competitive Intelligence Report for {input.competitor_name}. "
             f"Provide:\n"
             f"1. Executive Summary\n"
-            f"2. Structured SWOT Analysis (strengths, weaknesses, opportunities, threats)\n"
-            f"3. Narrative strings for strengths, weaknesses, opportunities, threats (bullet points formatted with •)\n"
+            f"2. Structured SWOT Analysis. Strengths and weaknesses are those of {input.competitor_name}. "
+            f"Opportunities are openings for the reader's own company, and threats are what "
+            f"{input.competitor_name} could do to it\n"
+            f"3. Narrative strings for strengths, weaknesses, opportunities, threats with the same meaning (one point per line, starting with •)\n"
             f"4. Pricing Analysis narrative\n"
             f"5. Product & Feature Analysis narrative\n"
             f"6. Market Positioning assessment narrative\n"
             f"7. Three to five recommended actions, each citing the specific finding behind it\n\n"
             f"A signal that is null could not be collected. Do not guess at it or treat it as a finding. "
-            f"Never invent prices, sources or jobs."
+            f"Never invent prices, sources or jobs. "
+            f"The reader's company is not described, so never claim to know what it does. "
+            f"Write plain text in every field, without Markdown such as **, # or backticks."
         )
 
         system_prompt = (

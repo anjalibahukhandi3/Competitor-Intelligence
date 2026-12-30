@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+
 import httpx
 import structlog
 
@@ -26,7 +29,8 @@ class TavilyClient:
     async def search(
         self,
         query: str,
-        days: int = 30,
+        days: int | None = None,
+        topic: Literal["general", "news"] = "general",
         max_results: int = 5,
         retries: int = 3,
     ) -> list[dict[str, str]]:
@@ -37,7 +41,10 @@ class TavilyClient:
         query : str
             Search query string.
         days : int
-            Search depth / recency window in days.
+            Only return pages published in the last ``days`` days. Leave it out
+            for pages that change all the time, such as job lists.
+        topic : str
+            "news" searches news sites, whose results carry a date.
         max_results : int
             Maximum number of search result items to return.
         retries : int
@@ -55,13 +62,16 @@ class TavilyClient:
             raise AIConfigurationException("Tavily API key is not configured.")
 
         payload = {
-            "api_key": self.api_key,
             "query": query,
-            "days": days,
+            "topic": topic,
             "max_results": max_results,
             "search_depth": "advanced",
             "include_answer": False,
         }
+        if days is not None:
+            oldest = datetime.now(timezone.utc) - timedelta(days=days)
+            payload["start_date"] = oldest.date().isoformat()
+        headers = {"Authorization": f"Bearer {self.api_key}"}
 
         start_time = time.perf_counter()
         attempt = 0
@@ -71,7 +81,7 @@ class TavilyClient:
                 attempt += 1
                 try:
                     log.info("Requesting Tavily search", attempt=attempt)
-                    response = await client.post(self.BASE_URL, json=payload)
+                    response = await client.post(self.BASE_URL, json=payload, headers=headers)
                     duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
                     if response.status_code == 200:
@@ -81,7 +91,7 @@ class TavilyClient:
                                 "title": item.get("title", ""),
                                 "url": item.get("url", ""),
                                 "content": item.get("content", ""),
-                                "published_date": item.get("published_date", ""),
+                                "published_date": item.get("published_date") or "",
                             }
                             for item in raw_results
                         ]

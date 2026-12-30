@@ -7,6 +7,17 @@ from src.ai.agents.base import BaseAgent
 from src.ai.clients.gemini import GeminiClient
 from src.ai.clients.tavily import TavilyClient
 from src.ai.schemas import HiringAgentInput, HiringAgentOutput
+from src.ai.text import is_same_site
+
+#: Services companies use to publish their own openings.
+CAREER_PAGE_HOSTS = (
+    "https://ashbyhq.com",
+    "https://greenhouse.io",
+    "https://lever.co",
+    "https://myworkdayjobs.com",
+    "https://smartrecruiters.com",
+    "https://workable.com",
+)
 
 
 class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
@@ -27,7 +38,6 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
         search_query = f"{input.competitor_name} careers open positions job listings hiring"
         search_results = await self.tavily.search(
             query=search_query,
-            days=90,
             max_results=5,
         )
 
@@ -35,10 +45,14 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
 
         prompt = (
             f"Competitor Name: {input.competitor_name}\n"
+            f"Competitor Website: {input.competitor_url}\n"
             f"Max Postings Requested: {input.max_postings}\n\n"
             f"Raw Search Results from Tavily (Careers & Jobs):\n{formatted_results}\n\n"
+            f"Leave out jobs at another company with a similar name. "
             f"Extract active job postings for {input.competitor_name}, infer departments, locations, "
-            f"and key technology/skill requirements. Infer overall hiring growth signal (hiring, stable, contracting)."
+            f"and key technology/skill requirements. Infer overall hiring growth signal (hiring, stable, contracting). "
+            f"Give a total only if {input.competitor_name}'s own careers page states it. "
+            f"Job boards count old, repeated and unrelated jobs, so never use their totals."
         )
 
         system_prompt = (
@@ -52,4 +66,7 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
             system_prompt=system_prompt,
         )
         result.source_urls = [r["url"] for r in search_results if r.get("url")]
+        own_pages = (input.competitor_url, *CAREER_PAGE_HOSTS)
+        if not any(is_same_site(url, page) for url in result.source_urls for page in own_pages):
+            result.total_open_roles = None
         return result

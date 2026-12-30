@@ -1,0 +1,141 @@
+"""Faults first seen when a report was made with the real services."""
+
+import json
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from src.ai.agents.hiring import HiringAgent
+from src.ai.agents.news import NewsAgent
+from src.ai.agents.pricing import PricingAgent
+from src.ai.clients.shared_pages import SharedPages
+from src.ai.clients.tavily import TavilyClient
+from src.ai.exceptions import FirecrawlException
+from src.ai.schemas import (
+    HiringAgentInput,
+    HiringAgentOutput,
+    NewsAgentInput,
+    NewsAgentOutput,
+    NewsItem,
+    PricingAgentInput,
+    PricingAgentOutput,
+)
+from src.ai.text import is_same_site, linked_hosts, readable_text
+
+SITE = "https://acme.com"
+COMPANY = {"competitor_id": "c1", "competitor_name": "Acme", "competitor_url": SITE}
+
+
+def test_link_addresses_are_dropped_and_their_texts_kept() -> None:
+    page = (
+        "# Pay\n\n[![Logo](https://cdn.acme.com/a_(1).png)\\\nHome](https://acme.com/home?x=1 \"Home\")\n\n\n\n"
+        "- [Plans \\[new\\]](https://acme.com/plans)\n[](https://acme.com/top)\nPro costs $20 (yearly) [note]"
+    )
+    assert readable_text(page) == (
+        "# Pay\n\nLogo\\\nHome\n\n- Plans \\[new\\]\n\nPro costs $20 (yearly) [note]"
+    )
+    assert linked_hosts(page) == ["cdn.acme.com", "acme.com"]
+
+
+def test_long_pages_are_read_quickly() -> None:
+    assert readable_text("[" * 60_000 + "](" * 60_000)
+
+
+def test_only_real_subdomains_count_as_the_same_site() -> None:
+    assert is_same_site("https://jobs.acme.com/1", "https://www.acme.com")
+    assert not is_same_site("https://notacme.com", SITE)
+
+
+def _pages(pages: dict[str, str]) -> SharedPages:
+    async def scrape(url: str) -> dict[str, str]:
+        if url not in pages:
+            raise FirecrawlException("missing")
+        return {"markdown": pages[url]}
+
+    client = AsyncMock()
+    client.scrape.side_effect = scrape
+    return SharedPages(client)
+
+
+@pytest.mark.parametrize(
+    ("pages", "source"),
+    [
+        ({SITE: "Hi [a](https://x.com/1)", f"{SITE}/pricing": "Hi  [a](https://x.com/2)"}, SITE),
+        ({SITE: "Hi", f"{SITE}/pricing": "Pro $20"}, f"{SITE}/pricing"),
+        ({SITE: "Hi"}, SITE),
+        ({f"{SITE}/pricing": "Pro $20"}, f"{SITE}/pricing"),
+    ],
+)
+async def test_pricing_names_the_page_it_really_read(pages, source) -> None:
+    gemini = AsyncMock()
+    gemini.extract_structured.return_value = PricingAgentOutput(
+        tiers=[], has_free_tier=False, has_enterprise_tier=False, confidence=0.5
+    )
+    result = await PricingAgent(_pages(pages), gemini).run(PricingAgentInput(**COMPANY))
+    assert result.source_urls == [source]
+
+
+async def test_one_report_fetches_a_page_once() -> None:
+    pages = _pages({SITE: "Hi"})
+    assert await pages.scrape(SITE) == await pages.scrape(f"{SITE}/")
+    assert pages._client.scrape.await_count == 1
+
+
+async def test_news_asks_for_dated_recent_articles_and_lists_the_ones_used() -> None:
+    tavily, gemini = AsyncMock(), AsyncMock()
+    tavily.search.return_value = [{"url": "https://n.com/1"}, {"url": "https://n.com/other"}]
+    gemini.extract_structured.return_value = NewsAgentOutput(
+        items=[
+            NewsItem(headline="A", source="N", summary="A", url="https://n.com/1"),
+            NewsItem(headline="B", source="N", summary="B", url="https://made-up.com"),
+        ],
+        key_themes=[],
+        confidence=0.5,
+    )
+    result = await NewsAgent(tavily, gemini).run(NewsAgentInput(**COMPANY))
+    assert tavily.search.await_args.kwargs["topic"] == "news"
+    assert result.source_urls == ["https://n.com/1"]
+    assert result.items[1].url is None
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("https://www.jobboard.com/acme", None),
+        ("https://careers.acme.com", 75),
+        ("https://jobs.lever.co/acme", 75),
+    ],
+)
+async def test_job_boards_never_give_the_number_of_open_roles(source, expected) -> None:
+    tavily, gemini = AsyncMock(), AsyncMock()
+    tavily.search.return_value = [{"url": source}]
+    gemini.extract_structured.return_value = HiringAgentOutput(
+        postings=[], total_open_roles=75, top_departments=[], confidence=0.5
+    )
+    result = await HiringAgent(tavily, gemini).run(HiringAgentInput(**COMPANY))
+    assert result.total_open_roles == expected
+
+
+async def test_search_sends_the_date_limit_only_when_asked(monkeypatch) -> None:
+    requests = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"results": [{"url": "u", "published_date": None}]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        "src.ai.clients.tavily.httpx.AsyncClient",
+        lambda **options: real(transport=httpx.MockTransport(answer), **options),
+    )
+    client = TavilyClient(api_key="key")
+    assert (await client.search("a", days=30, topic="news"))[0]["published_date"] == ""
+    await client.search("b")
+
+    news, general = (json.loads(request.content) for request in requests)
+    oldest = datetime.now(timezone.utc).date() - timedelta(days=30)
+    assert (news["topic"], news["start_date"]) == ("news", oldest.isoformat())
+    assert general["topic"] == "general" and "start_date" not in general
+    assert "api_key" not in news and requests[0].headers["Authorization"] == "Bearer key"

@@ -18,6 +18,7 @@ from src.exceptions import AppException
 
 #: Someone is waiting for the answer, so give up sooner than a background job does.
 ANSWER_TIMEOUT_SECONDS = 45.0
+MAX_WAIT_SECONDS = 15.0
 MAX_CHANGES = 200
 MAX_PRICE_MOVES = 200
 MAX_RECORD_LENGTH = 600
@@ -47,7 +48,9 @@ class AskService:
         self.reading_repo = reading_repository
         self.event_repo = change_event_repository
         self.report_repo = report_repository
-        self.gemini = gemini_client or GeminiClient(timeout=ANSWER_TIMEOUT_SECONDS)
+        self.gemini = gemini_client or GeminiClient(
+            timeout=ANSWER_TIMEOUT_SECONDS, max_wait=MAX_WAIT_SECONDS
+        )
 
     async def ask(self, user_id: str, request: AskRequest) -> AskResponse:
         """Answers one question.

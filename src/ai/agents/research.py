@@ -6,6 +6,7 @@ from src.ai.agents.base import BaseAgent
 from src.ai.clients.firecrawl import FirecrawlClient
 from src.ai.clients.gemini import GeminiClient
 from src.ai.schemas import ResearchAgentInput, ResearchAgentOutput
+from src.ai.text import PAGE_TEXT_LIMIT, linked_hosts, readable_text
 
 
 class ResearchAgent(BaseAgent[ResearchAgentInput, ResearchAgentOutput]):
@@ -34,9 +35,10 @@ class ResearchAgent(BaseAgent[ResearchAgentInput, ResearchAgentOutput]):
             f"Competitor Name: {input.competitor_name}\n"
             f"Competitor Website: {input.competitor_url}\n"
             f"Page Title: {scrape_result.get('title', '')}\n"
-            f"Page Description: {scrape_result.get('description', '')}\n\n"
-            f"Scraped Website Markdown Content:\n"
-            f"{markdown_content[:120000]}\n\n"
+            f"Page Description: {scrape_result.get('description', '')}\n"
+            f"Sites the page links to: {', '.join(linked_hosts(markdown_content))}\n\n"
+            f"Text of the page:\n"
+            f"{readable_text(markdown_content)[:PAGE_TEXT_LIMIT]}\n\n"
             f"Extract and analyze {input.competitor_name}'s product offerings, value proposition, "
             f"tech stack signals, target customers, and key differentiators."
         )

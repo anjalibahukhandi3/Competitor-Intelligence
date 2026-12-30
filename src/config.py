@@ -41,6 +41,12 @@ class AISettings(BaseAppSettings):
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
     gemini_model: str = Field(default="gemini-3.6-flash", alias="GEMINI_MODEL")
     gemini_timeout_seconds: float = Field(default=120.0, gt=0, alias="GEMINI_TIMEOUT_SECONDS")
+    gemini_requests_per_minute: int = Field(
+        default=5,
+        ge=0,
+        alias="GEMINI_REQUESTS_PER_MINUTE",
+        description="Calls each process may start in a minute; 0 means no limit",
+    )
     agent_temperature: float = Field(default=0.2, alias="AGENT_TEMPERATURE")
 
 class ExternalApiSettings(BaseAppSettings):

@@ -243,7 +243,8 @@ class TestPricingAgent:
 
         assert isinstance(result, PricingAgentOutput)
         assert len(result.tiers) == 1
-        mock_firecrawl.scrape.assert_awaited_once()
+        # The pricing page, then the homepage to make sure the two differ.
+        assert mock_firecrawl.scrape.await_count == 2
         mock_gemini.extract_structured.assert_awaited_once()
 
 

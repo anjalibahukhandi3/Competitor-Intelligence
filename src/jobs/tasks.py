@@ -65,7 +65,12 @@ import structlog
 from celery import Task
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.ai.exceptions import FirecrawlException, GeminiException, TavilyException
+from src.ai.exceptions import (
+    FirecrawlException,
+    GeminiException,
+    GeminiQuotaException,
+    TavilyException,
+)
 from src.ai.orchestrator import IntelligenceOrchestrator
 from src.ai.schemas import PricingAgentOutput
 from src.core.pdf.generator import PDFReportGenerator
@@ -412,10 +417,11 @@ async def _deliver_report_email(
     base=_ReportTaskBase,
     bind=True,                              # `self` gives access to retry(), request etc.
     autoretry_for=RETRYABLE_PIPELINE_EXCEPTIONS,  # retry only plausibly-transient errors
+    dont_autoretry_for=(GeminiQuotaException,),   # no use before the next day
     max_retries=3,                          # up to 3 retries beyond the first attempt
     default_retry_delay=60,                 # wait 60 s between retries
-    time_limit=600,                         # hard kill the task after 10 minutes
-    soft_time_limit=540,                    # SIGTERM warning 1 minute before hard kill
+    time_limit=900,                         # hard kill the task after 15 minutes
+    soft_time_limit=840,                    # SIGTERM warning 1 minute before hard kill
 )
 def generate_report_task(self, report_id: str) -> dict:
     """Entry point for the Competitor Intelligence AI pipeline.
@@ -517,6 +523,7 @@ async def _enqueue_weekly_reports_for_all_active_competitors() -> None:
 @celery_app.task(
     name="tasks.run_competitor_monitoring_task",
     autoretry_for=RETRYABLE_PIPELINE_EXCEPTIONS,
+    dont_autoretry_for=(GeminiQuotaException,),
     max_retries=2,
     default_retry_delay=120,
     time_limit=900,

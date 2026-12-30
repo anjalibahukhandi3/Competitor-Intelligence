@@ -40,7 +40,7 @@ from src.domains.reports.schemas import (
 logger = structlog.get_logger(__name__)
 
 #: A report still unfinished after this long has lost its job, for example
-#: because Redis was reset. All retries of one report take under an hour, and
+#: because Redis was reset. All retries of one report take about an hour at most, and
 #: the rest leaves room for a long queue. If the job does run later after all,
 #: it still completes the report.
 UNFINISHED_REPORT_LIMIT = timedelta(hours=6)

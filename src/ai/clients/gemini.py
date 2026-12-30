@@ -21,7 +21,8 @@ import google.genai.types as genai_types
 from pydantic import BaseModel, ValidationError
 import structlog
 
-from src.ai.exceptions import AIConfigurationException, GeminiException
+from src.ai.clients.pacing import pacer_for
+from src.ai.exceptions import AIConfigurationException, GeminiException, GeminiQuotaException
 from src.config import settings
 from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
 
@@ -32,6 +33,38 @@ T = TypeVar("T", bound=BaseModel)
 #: Current models spend part of this budget on thinking before they answer, so a
 #: small limit can cut the JSON short.
 MAX_OUTPUT_TOKENS = 32_768
+
+#: Longest single wait for a free slot, or for the time Google asks for.
+MAX_WAIT_SECONDS = 90.0
+
+
+def _error_details(error: Exception) -> list[dict]:
+    """Returns the machine-readable parts of a Google API error."""
+    body = getattr(error, "details", None)
+    if not isinstance(body, dict):
+        return []
+    inner = body.get("error", body)
+    details = inner.get("details") if isinstance(inner, dict) else None
+    return [part for part in details if isinstance(part, dict)] if isinstance(details, list) else []
+
+
+def _requested_wait(error: Exception) -> float | None:
+    """Returns the seconds Google asks to wait, when it says so."""
+    for part in _error_details(error):
+        match = re.fullmatch(r"(\d+(?:\.\d+)?)s", str(part.get("retryDelay", "")))
+        if match:
+            return float(match.group(1))
+    return None
+
+
+def _is_daily_limit(error: Exception) -> bool:
+    """Tells whether the day's requests are used up, so that waiting is no use."""
+    return any(
+        "PerDay" in str(violation.get("quotaId", ""))
+        for part in _error_details(error)
+        for violation in part.get("violations") or []
+        if isinstance(violation, dict)
+    )
 
 
 class GeminiClient:
@@ -47,6 +80,9 @@ class GeminiClient:
     timeout : float | None
         Longest time in seconds to wait for one answer. Reads
         ``GEMINI_TIMEOUT_SECONDS`` from settings when None (default 120 s).
+    max_wait : float
+        Longest time in seconds to wait before a call, for a free slot or
+        because Google asks for it. The call fails when more is needed.
     """
 
     def __init__(
@@ -54,10 +90,43 @@ class GeminiClient:
         api_key: str | None = None,
         model: str | None = None,
         timeout: float | None = None,
+        max_wait: float = MAX_WAIT_SECONDS,
     ) -> None:
         self.api_key = api_key or settings.ai.gemini_api_key
         self.model = model or settings.ai.gemini_model
         self.timeout = timeout or settings.ai.gemini_timeout_seconds
+        self.max_wait = max_wait
+
+    async def _wait_for_slot(self) -> None:
+        """Waits until another call is allowed."""
+        pacer = pacer_for(self.model)
+        limit = settings.ai.gemini_requests_per_minute
+        needed = pacer.wait_needed(limit)
+        if needed > self.max_wait:
+            raise GeminiException(f"Gemini is busy for another {needed:.0f} seconds.")
+        if needed > 0:
+            logger.info("Waiting for a Gemini slot", seconds=round(needed, 1))
+        await asyncio.sleep(pacer.reserve(limit))
+        # Another call may have been told to wait in the meantime.
+        while (held := pacer.held_for()) > 0:
+            await asyncio.sleep(held)
+
+    async def _prepare_retry(self, error: Exception, attempt: int, retries: int) -> bool:
+        """Waits as long as needed before another attempt. False means give up."""
+        status_code = getattr(error, "code", None) or getattr(error, "status_code", None)
+        if status_code == 429:
+            if _is_daily_limit(error):
+                raise GeminiQuotaException("Today's Gemini requests are used up.") from error
+            wait = _requested_wait(error)
+            if wait is not None:
+                # The next slot starts after this, for every call of this process.
+                pacer_for(self.model).hold_off(wait + 1)
+                return attempt < retries
+        if attempt >= retries or status_code not in RETRYABLE_STATUS_CODES:
+            return False
+        # 5, 15, then 45 seconds: a busy model rarely recovers sooner.
+        await asyncio.sleep(min(5 * 3 ** (attempt - 1), self.max_wait))
+        return True
 
     async def _generate_content(
         self,
@@ -71,6 +140,7 @@ class GeminiClient:
         slowly to trip a network timeout. The Windows worker runs one job at a
         time, so a call without a deadline would hold up every other job.
         """
+        await self._wait_for_slot()
         try:
             async with asyncio.timeout(self.timeout):
                 return await client.aio.models.generate_content(
@@ -89,7 +159,7 @@ class GeminiClient:
         self,
         prompt: str,
         system_prompt: str = "",
-        retries: int = 3,
+        retries: int = 4,
     ) -> str:
         """Sends a text prompt to Gemini and returns the generated text response."""
         log = logger.bind(model=self.model, client="GeminiClient")
@@ -131,8 +201,7 @@ class GeminiClient:
                     status_code=status_code,
                     error=str(api_err),
                 )
-                if attempt < retries and status_code in RETRYABLE_STATUS_CODES:
-                    await asyncio.sleep(2 ** attempt)
+                if await self._prepare_retry(api_err, attempt, retries):
                     continue
                 raise GeminiException(f"Gemini API error: {api_err}") from api_err
 
@@ -143,7 +212,7 @@ class GeminiClient:
         prompt: str,
         schema_class: type[T],
         system_prompt: str = "",
-        retries: int = 3,
+        retries: int = 4,
     ) -> T:
         """Sends a prompt to Gemini and parses the JSON response into a Pydantic model."""
         log = logger.bind(model=self.model, schema=schema_class.__name__, client="GeminiClient")
@@ -217,8 +286,7 @@ class GeminiClient:
                     status_code=status_code,
                     error=str(api_err),
                 )
-                if attempt < retries and status_code in RETRYABLE_STATUS_CODES:
-                    await asyncio.sleep(2 ** attempt)
+                if await self._prepare_retry(api_err, attempt, retries):
                     continue
                 raise GeminiException(f"Gemini API error: {api_err}") from api_err
 
@@ -229,7 +297,7 @@ class GeminiClient:
         prompt: str,
         schema_class: type[T],
         system_prompt: str = "",
-        retries: int = 3,
+        retries: int = 4,
     ) -> T:
         """Convenience alias for ``generate_structured`` to preserve agent compatibility."""
         return await self.generate_structured(

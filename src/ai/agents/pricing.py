@@ -7,6 +7,7 @@ from src.ai.clients.firecrawl import FirecrawlClient
 from src.ai.clients.gemini import GeminiClient
 from src.ai.exceptions import FirecrawlException
 from src.ai.schemas import PricingAgentInput, PricingAgentOutput
+from src.ai.text import PAGE_TEXT_LIMIT, readable_text, same_page
 
 
 class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
@@ -35,10 +36,28 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             # Fallback to main URL if /pricing URL fails or doesn't exist
             pricing_url = input.competitor_url
             scrape_result = await self.firecrawl.scrape(pricing_url)
+        else:
+            if await self._shows_homepage(scrape_result, pricing_url, input.competitor_url):
+                pricing_url = input.competitor_url
 
         return await self.extract(
             input.competitor_name, pricing_url, scrape_result.get("markdown", "")
         )
+
+    async def _shows_homepage(
+        self, page: dict[str, str], pricing_url: str, homepage_url: str
+    ) -> bool:
+        """Tells whether the site answered the pricing address with its homepage.
+
+        Some sites do that for every unknown address, with a normal status.
+        """
+        if pricing_url.rstrip("/") == homepage_url.rstrip("/"):
+            return False
+        try:
+            homepage = await self.firecrawl.scrape(homepage_url)
+        except FirecrawlException:
+            return False
+        return same_page(page.get("markdown", ""), homepage.get("markdown", ""))
 
     async def extract(
         self, competitor_name: str, pricing_url: str, markdown_content: str
@@ -46,12 +65,14 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
         """Reads the plans and prices from the text of a pricing page."""
         prompt = (
             f"Competitor Name: {competitor_name}\n"
-            f"Pricing URL: {pricing_url}\n\n"
+            f"Page read: {pricing_url}\n\n"
             f"Scraped Pricing Page Content:\n"
-            f"{markdown_content[:120000]}\n\n"
+            f"{readable_text(markdown_content)[:PAGE_TEXT_LIMIT]}\n\n"
             f"Extract all pricing tiers, prices, billing cycles, key features, and determine "
             f"whether a free tier or enterprise tier exists, along with overall pricing model. "
-            f"Copy each price exactly as shown, with its currency and period."
+            f"Copy each price exactly as shown, with its currency and period. "
+            f"List only what {competitor_name} charges its customers for its own products. "
+            f"If the page shows no prices, return no tiers."
         )
 
         system_prompt = (
