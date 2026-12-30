@@ -46,6 +46,10 @@ class FeeDetails(BaseModel):
         )
     )
     condition: str | None = Field(default=None, description="Short limit, e.g. 'after 3 free transfers a month'")
+    note: str | None = Field(
+        default=None,
+        description="Warning that does not change this fee, e.g. 'Your mobile operator may charge for the SMS'",
+    )
     quote: str = Field(description="The exact words of the page that give every figure of this fee")
 
 

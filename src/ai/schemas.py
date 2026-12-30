@@ -43,15 +43,24 @@ class PricingTier(BaseModel):
     )
 
 
+class Charge(BaseModel):
+    """A fee, rate or penalty outside the plans, as printed on the page."""
+
+    name: str = Field(description="What it is for, e.g. 'Interest on card spending'")
+    amount: str = Field(description="Figure as shown, e.g. '42% per annum' or 'Up to ₹1,300'")
+    condition: str | None = Field(default=None, description="When it applies, or what is free first")
+    quote: str = Field(description="The exact words of the page that give the amount")
+
+
 class JobPosting(BaseModel):
     """A single job posting found on the competitor's careers page or LinkedIn."""
 
     title: str = Field(description="Job title (e.g. 'Senior Backend Engineer')")
     department: str = Field(description="Team or department (e.g. 'Engineering', 'Sales')")
-    location: str = Field(description="Office location or 'Remote'")
+    location: str = Field(description="Location as listed, 'Remote', or 'Not stated'")
     inferred_skills: list[str] = Field(
         default_factory=list,
-        description="Tech stack / skills inferred from the job description",
+        description="Skills the listing names; empty when it names none",
     )
     posted_at: datetime | None = Field(
         default=None,
@@ -62,6 +71,10 @@ class JobPosting(BaseModel):
 class NewsItem(BaseModel):
     """A single press release, blog post, or news mention about the competitor."""
 
+    event: str | None = Field(
+        default=None,
+        description="Short name of what happened, e.g. '2026 funding round'; the same for every article about it",
+    )
     headline: str = Field(description="Article or press release headline")
     source: str = Field(description="Publication name (e.g. 'TechCrunch', 'company blog')")
     published_at: datetime | None = Field(default=None, description="Publication date")
@@ -69,7 +82,10 @@ class NewsItem(BaseModel):
         default="unknown",
         description="Inferred sentiment of the article relative to the competitor",
     )
-    summary: str = Field(description="One-sentence summary of the news item")
+    summary: str = Field(description=(
+            "One or two sentences. Say what is planned or still needs approval, and include "
+            "unfavourable facts such as a lower valuation"
+        ))
     url: str | None = Field(default=None, description="Address of the article, copied from the search result")
 
 
@@ -184,7 +200,7 @@ class NewsAgentOutput(BaseModel):
         default_factory=list,
         description="Leave empty — the application records the pages it read",
     )
-    items: list[NewsItem] = Field(description="List of relevant news items found")
+    items: list[NewsItem] = Field(description="One item for each separate event, not for each article")
     overall_sentiment: Literal["positive", "neutral", "negative", "mixed", "unknown"] = Field(
         default="unknown",
         description="Aggregate sentiment across all news items",
@@ -203,6 +219,10 @@ class PricingAgentOutput(BaseModel):
         description="Leave empty — the application records the pages it read",
     )
     tiers: list[PricingTier] = Field(description="All detected pricing tiers")
+    other_charges: list[Charge] = Field(
+        default_factory=list,
+        description="Main fees, interest rates and penalties on the page, up to 12, most important first",
+    )
     has_free_tier: bool = Field(description="Whether a free plan is offered")
     has_enterprise_tier: bool = Field(description="Whether a custom enterprise plan exists")
     pricing_model: Literal["subscription", "usage-based", "one-time", "freemium", "unknown"] = Field(

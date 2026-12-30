@@ -7,6 +7,7 @@ the verdict are worked out here.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
@@ -24,6 +25,7 @@ from src.domains.promises.schemas import (
     CompanyPromises,
     FoundClaim,
     FoundClaims,
+    FoundMatch,
     PromiseResult,
     PromisesResponse,
     ReviewExcerpt,
@@ -58,22 +60,48 @@ def judge(supporting: int, against: int) -> Verdict:
     return "mixed"
 
 
+def excerpt(text: str, words: str) -> str:
+    """Cuts a long review to the part around the words that matter."""
+    if len(text) <= EXCERPT_LIMIT:
+        return text
+    pattern = r"\W+".join(map(re.escape, re.findall(r"\w+", words)))
+    found = re.search(pattern, text, re.IGNORECASE) if pattern else None
+    middle = (found.start() + found.end()) // 2 if found else 0
+    start = min(max(0, middle - EXCERPT_LIMIT // 2), len(text) - EXCERPT_LIMIT)
+    part = text[start : start + EXCERPT_LIMIT]
+    if start:
+        part = "…" + part.partition(" ")[2]
+    if start + EXCERPT_LIMIT < len(text):
+        part = part.rpartition(" ")[0] + "…"
+    return part
+
+
 def weigh(found: FoundClaim, reviews: Sequence[Review], source_url: str) -> PromiseResult:
     """Counts the matched reviews and picks a few to show."""
-    numbers = range(1, len(reviews) + 1)
-    supporting = {n for n in found.supporting if n in numbers}
-    against = {n for n in found.against if n in numbers}
+    matches: dict[int, FoundMatch] = {}
+    supporting: set[int] = set()
+    against: set[int] = set()
+    for match in found.matches:
+        number = match.review
+        # A match counts only when the review really has the words it rests on.
+        if 1 <= number <= len(reviews) and PageText(reviews[number - 1].text).contains(match.words):
+            matches[number] = match
+            (supporting if match.agrees else against).add(number)
     # A review on both sides settles nothing.
     supporting, against = supporting - against, against - supporting
 
     # Reviews come newest first. The larger side leads, the other gets one place.
-    larger, smaller = sorted((sorted(supporting), sorted(against)), key=len, reverse=True)
+    # Reviews that name a person are counted but never shown.
+    larger, smaller = (
+        [number for number in sorted(side) if not matches[number].names_person]
+        for side in sorted((supporting, against), key=len, reverse=True)
+    )
     shown = larger[: MAX_EXCERPTS - bool(smaller)]
     shown += smaller[: MAX_EXCERPTS - len(shown)]
     excerpts = []
     for number in shown:
         review = reviews[number - 1]
-        text = review.text if len(review.text) <= EXCERPT_LIMIT else f"{review.text[:EXCERPT_LIMIT].rstrip()}…"
+        text = excerpt(review.text, matches[number].words)
         excerpts.append(
             ReviewExcerpt(
                 id=review.id, stars=review.stars, text=text, date=review.date, agrees=number in supporting
@@ -225,8 +253,10 @@ class PromiseChecker:
             f"Company: {company_name}\n\n"
             "1. Find up to 8 promises on the homepage that a customer could judge, such as speed, cost, safety "
             "or support. Leave out slogans, awards and customer numbers. quote must be copied word for word.\n"
-            "2. For each promise list the numbers of the reviews that speak about that same point: supporting "
-            "when the review says it is kept, against when it says it is broken. General praise or anger does "
-            "not count. A promise may have no reviews.\n\n"
+            "2. For each promise list the reviews that speak about that exact point, with the words they use for "
+            "it, copied word for word. Be strict: for '24/7 support' a review must be about when support can be "
+            "reached, not about slow or poor support. For 'instant cashback' it must be about how fast cashback "
+            "arrives, not about cashback in general. General praise or anger never counts. Most promises have "
+            "few such reviews, and none is a good answer.\n\n"
             f"=== Homepage ===\n{page_text}\n\n=== Reviews ===\n{numbered}"
         )

@@ -6,11 +6,15 @@ import json
 from src.ai.agents.base import BaseAgent
 from src.ai.clients.gemini import GeminiClient
 from src.ai.clients.tavily import TavilyClient
-from src.ai.schemas import NewsAgentInput, NewsAgentOutput
+from src.ai.schemas import NewsAgentInput, NewsAgentOutput, NewsItem
 
 
 def _used_sources(result: NewsAgentOutput, search_results: list[dict[str, str]]) -> list[str]:
-    """Lists the articles behind the news items and drops addresses the search did not return."""
+    """Keeps one item for each event and lists the articles used. Drops addresses the search did not return."""
+    events: dict[str, NewsItem] = {}
+    for number, item in enumerate(result.items):
+        events.setdefault((item.event or f"#{number}").strip().casefold(), item)
+    result.items = list(events.values())
     found = {row["url"] for row in search_results if row.get("url")}
     for item in result.items:
         if item.url not in found:
@@ -52,8 +56,11 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
             f"Recency Window: {input.days_back} days\n\n"
             f"Raw Search Results from Tavily:\n{formatted_results}\n\n"
             f"Analyze the search results for {input.competitor_name}. Leave out results about another company or "
-            f"thing with a similar name, and results that only mention it in passing. Merge repeats of one story. Extract individual news items with "
-            f"headlines, sources, the published_date given (null when there is none), the url copied exactly, sentiment, and one-sentence summaries. "
+            f"thing with a similar name, and results that only mention it in passing. Return one item for each event: when several articles report the same event, "
+            f"use the most detailed one and give the others' important facts in its summary. Extract individual news items with "
+            f"headlines, sources, the published_date given (null when there is none), the url copied exactly, sentiment, and short summaries. "
+            f"Report bad news and open conditions as carefully as good news: a deal that still needs approval is "
+            f"planned, not secured, and a mixed story is not positive. "
             f"Classify overall media sentiment and extract recurring themes."
         )
 

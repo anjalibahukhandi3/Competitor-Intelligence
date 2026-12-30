@@ -50,8 +50,8 @@ class HiringAgent(BaseAgent[HiringAgentInput, HiringAgentOutput]):
             f"Raw Search Results from Tavily (Careers & Jobs):\n{formatted_results}\n\n"
             f"Leave out jobs at another company with a similar name, and results that only contain the word. "
             f"List in source_urls only the results you used. "
-            f"Extract active job postings for {input.competitor_name}, infer departments, locations, "
-            f"and key technology/skill requirements. Infer overall hiring growth signal (hiring, stable, contracting). "
+            f"Extract active job postings for {input.competitor_name}, with the department and location of each. "
+            f"Give skills and locations only when the listing states them. Judge the overall hiring growth signal (hiring, stable, contracting). "
             f"Give a total only if {input.competitor_name}'s own careers page states it. "
             f"Job boards count old, repeated and unrelated jobs, so never use their totals."
         )

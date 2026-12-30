@@ -8,6 +8,7 @@ from src.ai.clients.gemini import GeminiClient
 from src.ai.exceptions import FirecrawlException
 from src.ai.schemas import PricingAgentInput, PricingAgentOutput
 from src.ai.text import PAGE_TEXT_LIMIT, readable_text, same_page
+from src.domains.evidence.quotes import PageText, figures_in
 
 
 class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
@@ -72,7 +73,9 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             f"whether a free tier or enterprise tier exists, along with overall pricing model. "
             f"Copy each price exactly as shown, with its currency and period. "
             f"List only what {competitor_name} charges its customers for its own products. "
-            f"If the page shows no prices, return no tiers."
+            f"If the page shows no plans, return no tiers. "
+            f"Put every other main charge in other_charges, above all interest, transfer, late and penalty "
+            f"fees, even when the page advertises something as free."
         )
 
         system_prompt = (
@@ -86,4 +89,10 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             system_prompt=system_prompt,
         )
         result.source_urls = [pricing_url]
+        page = PageText(markdown_content)
+        result.other_charges = [
+            charge
+            for charge in result.other_charges
+            if page.contains(charge.quote) and figures_in(charge.amount) <= figures_in(charge.quote)
+        ]
         return result

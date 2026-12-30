@@ -12,13 +12,21 @@ from src.domains.evidence.job_state import JobStatus
 Verdict = Literal["kept", "mixed", "broken", "not_enough_reviews"]
 
 
+class FoundMatch(BaseModel):
+    """A review that speaks about a claim, as returned by the AI."""
+
+    review: int = Field(description="Number of the review")
+    agrees: bool = Field(description="True when the review says the promise is kept, false when broken")
+    words: str = Field(description="The exact words of the review that speak about this very point")
+    names_person: bool = Field(description="True when the review contains a person's name")
+
+
 class FoundClaim(BaseModel):
-    """A claim as returned by the AI, with the numbers of the reviews about it."""
+    """A claim as returned by the AI, with the reviews about it."""
 
     claim: str = Field(description="The promise in a few words, e.g. 'Instant refunds'")
     quote: str = Field(description="The exact words of the page that make the promise")
-    supporting: list[int] = Field(description="Numbers of the reviews that say the promise is kept")
-    against: list[int] = Field(description="Numbers of the reviews that say the promise is broken")
+    matches: list[FoundMatch] = Field(description="Reviews about exactly this point; may be empty")
 
 
 class FoundClaims(BaseModel):

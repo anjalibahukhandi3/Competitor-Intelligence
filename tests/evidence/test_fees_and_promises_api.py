@@ -48,8 +48,9 @@ def world(monkeypatch):
         if schema_class is FoundFees:
             return FoundFees(fees=[fee(), fee(), fee(high=9)])
         return FoundClaims.model_validate({"claims": [
-            {"claim": "Instant refunds", "quote": "instant refunds", "supporting": [], "against": [1, 2, 3]},
-            {"claim": "Made up", "quote": "never on the page", "supporting": [1], "against": []},
+            {"claim": "Instant refunds", "quote": "instant refunds", "matches": [
+                {"review": n, "agrees": False, "words": "No refund", "names_person": False} for n in (1, 2, 3)]},
+            {"claim": "Made up", "quote": "never on the page", "matches": []},
         ]})
 
     async def read(self, app):
