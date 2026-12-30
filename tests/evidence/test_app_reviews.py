@@ -5,8 +5,8 @@ import pytest
 
 from src.domains.promises import app_store
 from src.domains.promises.app_store import AppAddress, AppStoreClient, Review, read_entries, without_contacts
-from src.domains.promises.schemas import FoundClaim
-from src.domains.promises.services import judge, weigh
+from src.domains.promises.schemas import FoundClaim, FoundMatch
+from src.domains.promises.services import EXCERPT_LIMIT, excerpt, judge, weigh
 from src.exceptions import AppException
 
 
@@ -91,8 +91,27 @@ def test_verdicts(supporting, against, verdict) -> None:
 
 
 def test_the_code_counts_and_shows_both_sides() -> None:
-    reviews = [Review(str(n), 1, f"r{n}", None) for n in range(1, 9)]
-    found = FoundClaim(claim="Fast", quote="Fast refunds", supporting=[2, 7, 99, 0], against=[1, 3, 3, 4, 5, 7])
+    reviews = [Review(str(n), 1, f"The refund came {n}", None) for n in range(1, 10)]
+
+    def match(number: int, agrees: bool, words: str = "refund came", named: bool = False) -> FoundMatch:
+        return FoundMatch(review=number, agrees=agrees, words=words, names_person=named)
+
+    found = FoundClaim(
+        claim="Fast",
+        quote="Fast refunds",
+        matches=[match(n, True) for n in (2, 7, 99, 0)]
+        + [match(n, False) for n in (3, 3, 4, 5, 7)]
+        + [match(1, False, named=True), match(8, False, "not in the review")],
+    )
     result = weigh(found, reviews, "https://a.com")
     assert (result.supporting, result.against, result.verdict) == (1, 4, "broken")
-    assert [(r.id, r.agrees) for r in result.reviews] == [("1", False), ("3", False), ("2", True)]
+    assert [(r.id, r.agrees) for r in result.reviews] == [("3", False), ("4", False), ("2", True)]
+
+
+def test_a_long_review_is_cut_around_the_words_that_matter() -> None:
+    text = "start " + "filler " * 100 + "The refund,  took weeks " + "more " * 100
+    part = excerpt(text, "refund took WEEKS")
+    assert "refund,  took weeks" in part and part.startswith("…") and part.endswith("…")
+    assert len(part) <= EXCERPT_LIMIT + 2
+    assert excerpt(text, "missing").startswith("start")
+    assert excerpt("short", "x") == "short"
