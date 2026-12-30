@@ -106,6 +106,7 @@ function Fee({ fee, amount, hasTax, note }) {
         </p>
       </div>
       {fee.condition && <p className="mt-1 text-muted">{fee.condition}</p>}
+      {fee.note && <p className="mt-1 text-muted">{fee.note}</p>}
       <p className="mt-1 max-w-prose text-muted">
         “{fee.quote}”{' '}
         <a href={fee.source_url} target="_blank" rel="noopener noreferrer" className="link inline-flex items-center gap-1">

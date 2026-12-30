@@ -84,6 +84,7 @@ function AllFees({ company }) {
                   <span>
                     {describeFee(fee)}
                     {fee.condition && <span className="block text-muted">{fee.condition}</span>}
+                    {fee.note && <span className="block text-muted">{fee.note}</span>}
                   </span>
                 </li>
               ))}

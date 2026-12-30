@@ -40,6 +40,9 @@ def sample_report() -> Report:
                     "key_features": ["Full tracking", "Daily alerts"],
                 }
             ],
+            "other_charges": [
+                {"name": "Late payment", "amount": "$15", "condition": "after 7 days", "quote": "Late payment: $15"},
+            ],
         },
         "news": {
             "overall_sentiment": "positive",
@@ -242,6 +245,8 @@ def test_both_layouts_contain_the_evidence(sample_report: Report, read_pdf) -> N
         "Real-time diff tracking",
         "$49/mo",
         "Daily alerts",
+        "Late payment",
+        "after 7 days",
         "Acme launches v2",
         "Backend Dev",
         "Backend Dev, Remote",

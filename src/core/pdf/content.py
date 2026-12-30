@@ -29,7 +29,7 @@ ABOUT = (
 )
 
 #: Values the agents use for "not found".
-_UNKNOWN = frozenset({"", "unknown", "n/a", "na", "none", "null", "not specified", "not available", "not found"})
+_UNKNOWN = frozenset({"", "unknown", "n/a", "na", "none", "null", "not specified", "not stated", "not available", "not found"})
 _BULLET = re.compile(r"^\s*(?:[•*\-–]\s+|•|\d{1,2}[.)]\s+)")
 _INLINE_BULLET = re.compile(r"\s+•\s+")
 _MARKDOWN = re.compile(r"\*\*|__|`|^\s*#{1,6}\s+", re.MULTILINE)
@@ -191,6 +191,13 @@ def _pricing(report: Report, pricing: dict[str, Any], website: str) -> list[Bloc
             ]
             for tier in tiers
         ], columns=["Plan or product", "Price", "Billed", "What it includes"]))
+    charges = [
+        [clean(charge.get("name")), clean(charge.get("amount")), clean(charge.get("condition")) or "None stated"]
+        for charge in _rows(pricing.get("other_charges"))
+        if clean(charge.get("name")) and clean(charge.get("amount"))
+    ]
+    if charges:
+        blocks.append(Block("table", charges, "Other charges", ["Charge", "Amount", "Condition"]))
     pages = [str(url).rstrip("/") for url in pricing.get("source_urls") or []]
     if website and pages == [website.rstrip("/")]:
         blocks.append(Block("note", ["No separate pricing page could be read, so this comes from the homepage."]))
@@ -326,7 +333,7 @@ def build_content(report: Report, changes: list[Any] | None = None) -> ReportCon
     ]
     sections = [Section(title, blocks) for title, blocks, _ in candidates if blocks]
     missing = [label for _, blocks, label in candidates if not blocks and label]
-    if pricing and not _rows(pricing.get("tiers")) and report.pricing_analysis:
+    if pricing and not _rows(pricing.get("tiers")) and not _rows(pricing.get("other_charges")) and report.pricing_analysis:
         missing.insert(0, "A published price list")
     if missing:
         sections.append(Section("What we could not find", [Block("list", missing)]))
