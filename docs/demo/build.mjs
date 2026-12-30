@@ -1,3 +1,4 @@
+import { examples } from './fixtures.mjs'
 import { cpSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -28,22 +29,25 @@ export function useAuth() {
   return { loading: false, isAuthenticated: path !== '/',
     user: {email: 'demo@example.com'}, logout: () => router.push('/') }
 }`)
-// Fail when a screen no longer has the text to replace, instead of publishing a half-edited demo.
-const swap = (file, pairs) => edit(file, s => pairs.reduce((text, [from, to]) => {
-  if (!text.includes(from)) throw new Error(`${file} no longer contains: ${from}`)
-  return text.replaceAll(from, to)
-}, s))
+// Fails the build when the text to replace is gone, so the demo can't quietly lose an edit.
+const swap = (file, pairs) => edit(file, source => pairs.reduce((s, [from, to]) => {
+  if (!s.includes(from)) throw new Error(`${file} no longer contains: ${from}`)
+  return s.replaceAll(from, to)
+}, source))
 swap('src/app/page.js', [
   ['/auth/register', '/dashboard'],
   ['/auth/login', '/dashboard'],
+  ['Sign in', 'Open demo'],
   ['Create an account', 'Open the demo'],
-  ['>Sign in<', '>Open the demo<']
 ])
-swap('src/components/layout/DashboardLayout.js', [['>{children}</main>',
-  '><p className="mb-6 text-sm text-muted">Demo with sample data. Checks and reports are simulated. Reload to reset.</p>{children}</main>']])
-for (const file of ['ReportRow.js', 'ReportViewModal.js']) {
-  swap('src/components/reports/' + file, [["report.status === 'completed' && (", 'false && (']])
-}
+swap('src/components/layout/DashboardLayout.js', [['{children}</main>',
+  `<p className="mb-6 text-sm text-muted">Demo with sample data. Checks and reports are simulated. Reload to reset.</p>
+        {children}</main>`]])
+// The example reports come with real PDFs, made by the same code that writes them in the app.
+writeFileSync('src/services/examples.json', JSON.stringify(examples))
+const root = fileURLToPath(new URL('../../', import.meta.url))
+execFileSync('uv', ['run', '--frozen', '--no-sync', 'python', '-m', 'docs.demo.render', stage],
+  {cwd: root, stdio: 'inherit'})
 execFileSync(process.execPath, ['../node_modules/next/dist/bin/next', 'build'], {stdio:'inherit'})
 writeFileSync('out/.nojekyll', '')
 console.log(stage + '/out')

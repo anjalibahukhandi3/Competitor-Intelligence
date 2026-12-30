@@ -146,3 +146,18 @@ class ReportTriggerResponse(BaseModel):
         default="Report generation started",
         description="Human-readable confirmation message for the client",
     )
+
+
+class ReportIndexItem(BaseModel):
+    id: str
+    competitor_id: str
+    competitor_name: str
+    status: str
+    summary: str | None
+    created_at: datetime
+    downloadable: bool
+
+
+class ReportIndex(BaseModel):
+    items: list[ReportIndexItem]
+    total: int

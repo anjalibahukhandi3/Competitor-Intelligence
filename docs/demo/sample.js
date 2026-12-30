@@ -1,13 +1,8 @@
-// Browser-only fixtures for the Pages export. No API calls or credentials.
+// Browser-only data for the Pages export. No API calls or credentials: all edits stay in this tab.
+// build.mjs writes examples.json from fixtures.mjs and makes one PDF for each example report.
+import examples from './examples.json'
+
 const ago = hours => new Date(Date.now() - hours * 3600000).toISOString()
-const rows = [
-  ['Orbitdesk', 'Productivity', 'United States', 'A shared workspace for project planning and team updates.', 'Pricing', 'Reduced the annual team plan from $15 to $12 per seat.'],
-  ['Finchflow', 'Automation', 'Canada', 'No-code workflows for customer support teams.', 'Features', 'Added automatic ticket routing for paid accounts.'],
-  ['Northpaper', 'Productivity', 'United Kingdom', 'Collaborative documents and knowledge bases.', 'Homepage', 'Replaced the developer headline with a message for enterprise teams.'],
-  ['Pixeltrail', 'Analytics', 'India', 'Product usage analytics for mobile apps.', 'Features', 'Launched a retention dashboard for mobile teams.'],
-  ['Relaynest', 'Automation', 'Germany', 'Connects sales tools and automates handoffs.', 'Pricing', 'Introduced a free plan for up to three users.'],
-  ['Cedarview', 'Analytics', 'Australia', 'Reporting and forecasting for small businesses.', 'Documentation', 'Published a guide to exporting monthly forecasts.']
-]
 function watching(website) {
   return {is_own_company:false, check_every_hours:24, last_checked_at:ago(3), watched_pages:[
     {url:website, label:'Homepage', kind:'homepage'},
@@ -19,33 +14,34 @@ const facts = {
   Northpaper: [10, 10, 18, 21, ['Engineering', 'Marketing']], Pixeltrail: [39, 45, 99, 9, ['Data']],
   Relaynest: [25, 25, 60, 4, ['Sales']], Cedarview: [19, 17, 49, 2, ['Finance']]
 }
-let companies = rows.map(([company_name, industry, country, description], i) => ({
-  id: String(i+1), company_name, industry, country, description, is_active: true,
-  website: 'https://' + company_name.toLowerCase() + '.example', created_at: ago(72 + i*35),
-  ...watching('https://' + company_name.toLowerCase() + '.example')
+let companies = examples.map(({company}, i) => ({
+  ...company, created_at:ago(72 + i*35), ...watching(company.website)
 }))
 let changes = []
-let reports = []
+let reports = examples.map(x => x.report)
 const result = data => ({data})
 const list = (items, limit) => result({items:items.slice(0, limit), total:items.length})
-function scan(company, i = -1) {
-  const detected_at = ago(i < 0 ? 0 : 1+i*4)
-  const [, , , , category, description] = rows[i] || [,,,, 'Homepage', 'Sample scan found a new product headline.']
+function scan(company, example, hours = 0) {
+  const detected_at = ago(hours)
+  const {category, impact_score, summary} = example ||
+    {category:'Homepage', impact_score:'Low', summary:company.company_name + ' — Sample scan found a new product headline.'}
   changes.unshift({id:crypto.randomUUID(), snapshot_id:company.id, competitor_id:company.id, detected_at,
-    created_at:detected_at, timestamp:detected_at, category, description, title:category,
-    impact_score:['High','Medium','Low'][Math.abs(i)%3], summary:company.company_name + ' — ' + description, event_type:'change', event_id:crypto.randomUUID()})
+    created_at:detected_at, timestamp:detected_at, category, description:summary, title:category,
+    impact_score, summary, event_type:'change', event_id:crypto.randomUUID()})
 }
-function report(competitor_id, hours = 0) {
+function report(competitor_id) {
+  const {company_name} = companies.find(c => c.id === competitor_id)
   const last = changes.find(c => c.competitor_id === competitor_id)
-  const item = {id:crypto.randomUUID(), competitor_id, created_at:ago(hours), status:'completed',
+  const item = {id:crypto.randomUUID(), competitor_id, competitor_name:company_name, created_at:ago(0),
+    status:'completed', downloadable:false,
     summary:last?.summary || 'Sample report. Run a simulated scan to see an update.',
-    market_position:'Sample analysis for '+companies.find(c=>c.id===competitor_id)?.company_name,
+    market_position:'Sample analysis for ' + company_name,
     opportunities:'Compare the new offering with your customers’ most frequent requests.',
     threats:'Review recent changes with the product team before your next sales briefing.'}
   reports.unshift(item)
   return result(item)
 }
-companies.forEach((c,i) => {scan(c,i); report(c.id,i*4)})
+companies.forEach((c, i) => scan(c, examples[i].change, 1 + i*4))
 changes.reverse()
 export const competitorsApi = {
   getAll:async () => list(companies),
@@ -64,7 +60,15 @@ export const competitorsApi = {
   }
 }
 export const reportsApi = {
-  listForCompetitor:async (id,page,size) => list(reports.filter(r => r.competitor_id === id),size),
+  list:async (id, page=1, size=20) => {
+    const items = reports.filter(r => !id || r.competitor_id === id)
+    return result({items:items.slice((page-1)*size, page*size), total:items.length})
+  },
+  download:async id => {
+    const response = await fetch('/Competitor-Intelligence/examples/report_' + id + '.pdf')
+    if (!response.ok) throw new Error('Example PDF not found')
+    return result(await response.blob())
+  },
   getById:async id => result(reports.find(r => r.id === id)),
   triggerReport:async id => report(id)
 }
@@ -130,7 +134,7 @@ export const comparisonApi = {get:async () => list(ownFirst().map(c => {
     plans:known ? plans.map(({name, current_price, points}) =>
       ({name, price:current_price, monthly_amount:points.at(-1).amount, currency:'USD', features:[]})) : [],
     lowest_paid_plan:known ? {name:'Team', price:`$${known[1]}/mo`, monthly_amount:known[1], currency:'USD', features:[]} : null,
-    has_free_plan:known ? true : null, pricing_model:null, features:known ? rows.filter(r => r[0] === c.company_name).map(r => r[5]) : [],
+    has_free_plan:known ? true : null, pricing_model:null, features:known ? examples.filter(x => x.company.id === c.id).map(x => x.report.strengths) : [],
     target_customers:[], open_roles:known ? known[3] : null, hiring_departments:known ? known[4] : [],
     hiring_trend:known ? (known[3] > 8 ? 'hiring' : 'stable') : null,
     changes_last_30_days:changes.filter(x => x.competitor_id === c.id).length}

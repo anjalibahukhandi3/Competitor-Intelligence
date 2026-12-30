@@ -13,14 +13,15 @@ export function useReportDownload() {
     try {
       const response = await reportsApi.download(reportId)
       const blob = new Blob([response.data], { type: 'application/pdf' })
+      if ((await blob.slice(0, 5).text()) !== '%PDF-') throw new Error('The server did not send a PDF')
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `${competitorName.replace(/\s+/g, '_')}_report_${reportId}.pdf`
+      link.download = `${competitorName.replace(/[^\p{L}\p{N}_-]+/gu, '_')}_report_${reportId}.pdf`
       document.body.appendChild(link)
       link.click()
       link.remove()
-      window.URL.revokeObjectURL(url)
+      setTimeout(() => window.URL.revokeObjectURL(url), 30000)
       toast.success('Report downloaded')
     } catch (err) {
       console.error('Download failed:', err)

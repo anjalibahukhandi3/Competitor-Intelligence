@@ -18,11 +18,17 @@ Guard-rail tests
 - List reports with invalid pagination   → 422
 """
 
+import uuid
+from datetime import datetime, timedelta, timezone
+
 import pytest
 import pytest_asyncio
-import uuid
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
+from src.database import async_session_maker
+from src.domains.reports.models import Report
+from src.domains.reports.services import UNFINISHED_REPORT_LIMIT
 from src.main import app
 
 pytestmark = pytest.mark.usefixtures("test_database")
@@ -380,3 +386,45 @@ async def test_download_pdf_report_forbidden(async_client: AsyncClient, tmp_path
     )
     assert resp.status_code in (403, 404)
 
+
+async def test_report_index_pagination_and_ownership(auth_context):
+    client, _, token, competitor = auth_context
+    headers = {"Authorization": f"Bearer {token}"}
+    for _ in range(2):
+        response = await client.post(f"/reports/trigger/{competitor['id']}", headers=headers)
+        assert response.status_code == 202
+    first = (await client.get("/reports/?size=1", headers=headers)).json()
+    second = (await client.get("/reports/?size=1&page=2", headers=headers)).json()
+    assert first["total"] == 2 and len(first["items"]) == 1
+    assert first["items"][0]["competitor_name"] == competitor["company_name"]
+    assert first["items"][0]["id"] != second["items"][0]["id"]
+    _, other = await register_and_login(client)
+    hidden = await client.get("/reports/", params={"competitor_id": competitor["id"]},
+                              headers={"Authorization": f"Bearer {other}"})
+    assert hidden.json() == {"items": [], "total": 0}
+
+
+async def test_report_index_fails_abandoned_reports_of_the_caller_only(auth_context):
+    client, _, token, competitor = auth_context
+    _, other_token = await register_and_login(client)
+    other = await create_competitor(client, other_token)
+    async with async_session_maker() as session:
+        for competitor_id in (competitor["id"], other["id"]):
+            for age in (timedelta(hours=1), UNFINISHED_REPORT_LIMIT + timedelta(hours=1)):
+                session.add(
+                    Report(
+                        competitor_id=competitor_id,
+                        status="pending",
+                        created_at=datetime.now(timezone.utc) - age,
+                    )
+                )
+        await session.commit()
+
+    response = await client.get("/reports/", headers={"Authorization": f"Bearer {token}"})
+    assert [item["status"] for item in response.json()["items"]] == ["pending", "failed"]
+
+    async with async_session_maker() as session:
+        statuses = await session.scalars(
+            select(Report.status).where(Report.competitor_id == other["id"])
+        )
+        assert set(statuses) == {"pending"}

@@ -16,8 +16,7 @@ import Figures from '@/components/ui/Figures'
 import Section from '@/components/ui/Section'
 import SkeletonLoader from '@/components/ui/SkeletonLoader'
 import { useReportDownload } from '@/hooks/useReportDownload'
-import { competitorsApi, monitoringApi, pricesApi } from '@/services/api'
-import { fetchReportsFor } from '@/services/reports'
+import { competitorsApi, monitoringApi, pricesApi, reportsApi } from '@/services/api'
 import { formatDay, formatTime, pluralize, stripProtocol } from '@/utils/helpers'
 
 const CHANGE_LIMIT = 200 // the most the API returns
@@ -39,12 +38,12 @@ export default function DashboardPage() {
   const [viewingReport, setViewingReport] = useState(null)
 
   const fetchDashboard = useCallback(async () => {
-    const [competitorList, changeList, priceList] = await Promise.all([
+    const [competitorList, changeList, priceList, reportList] = await Promise.all([
       competitorsApi.getAll(1, 100).then((res) => res.data).catch(() => EMPTY_LIST),
       monitoringApi.getChanges(CHANGE_LIMIT).then((res) => res.data).catch(() => EMPTY_LIST),
       pricesApi.getHistory().then((res) => res.data.items).catch(() => null),
+      reportsApi.list(undefined, 1, 4).then((res) => res.data).catch(() => EMPTY_LIST),
     ])
-    const reportList = await fetchReportsFor(competitorList.items, 5)
 
     setCompetitors(competitorList)
     setChanges(changeList)
@@ -180,7 +179,7 @@ export default function DashboardPage() {
               <p className="py-5 text-muted">No reports yet. Generate one for any competitor.</p>
             ) : (
               <ul>
-                {reports.items.slice(0, 4).map((report) => (
+                {reports.items.map((report) => (
                   <ReportRow
                     key={report.id}
                     report={report}
@@ -210,6 +209,7 @@ export default function DashboardPage() {
         onClose={() => setViewingReport(null)}
         reportId={viewingReport?.id}
         competitorName={viewingReport?.competitor_name}
+        downloadable={viewingReport?.downloadable}
       />
     </>
   )

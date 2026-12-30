@@ -32,6 +32,7 @@ from src.domains.reports.models import (
 from src.domains.reports.repositories import ReportRepository
 from src.domains.reports.schemas import (
     ReportListResponse,
+    ReportIndex,
     ReportResponse,
     ReportTriggerResponse,
 )
@@ -200,6 +201,16 @@ class ReportService:
     # ------------------------------------------------------------------
     # list_reports
     # ------------------------------------------------------------------
+
+    async def index(
+        self, user_id: str, competitor_id: str | None, page: int, size: int
+    ) -> ReportIndex:
+        """Returns the newest reports of all the user's competitors, a page at a time."""
+        await self.report_repo.fail_unfinished_before(
+            user_id, datetime.now(timezone.utc) - UNFINISHED_REPORT_LIMIT
+        )
+        items, total = await self.report_repo.list_for_owner(user_id, competitor_id, page, size)
+        return ReportIndex(items=items, total=total)
 
     async def list_reports(
         self,

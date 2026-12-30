@@ -7,6 +7,7 @@ The GitHub Pages site is a sample workspace. The API and worker require a separa
 - PostgreSQL 16 migrations from an empty database and the Python test suite with a memory-backed Celery broker.
 - Next.js production build, lint, dependency audit and static export.
 - PDF text extraction with a long multipage fixture and visual review of the [two-page example](docs/sample-report.pdf).
+- Browser downloads of all six example PDFs, with text checks for each company and its report sections.
 - Browser checks of report details, change impact, bulk monitoring requests and snapshot inspection with simulated API responses.
 
 ## Verify before public use

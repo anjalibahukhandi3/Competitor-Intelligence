@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import ReportRow from '@/components/reports/ReportRow'
 import ReportTriggerModal from '@/components/reports/ReportTriggerModal'
 import ReportViewModal from '@/components/reports/ReportViewModal'
@@ -10,15 +10,18 @@ import ErrorComponent from '@/components/ui/ErrorComponent'
 import PageHeader from '@/components/ui/PageHeader'
 import SkeletonLoader from '@/components/ui/SkeletonLoader'
 import { useReportDownload } from '@/hooks/useReportDownload'
-import { competitorsApi } from '@/services/api'
-import { fetchReportsFor } from '@/services/reports'
+import { competitorsApi, reportsApi } from '@/services/api'
 import { getErrorMessage, pluralize } from '@/utils/helpers'
+
+const PAGE_SIZE = 12
 
 export default function ReportsPage() {
   const { downloadingId, downloadReport } = useReportDownload()
 
   const [competitors, setCompetitors] = useState([])
   const [reports, setReports] = useState([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
   const [selectedCompetitorId, setSelectedCompetitorId] = useState('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -26,19 +29,26 @@ export default function ReportsPage() {
   const [isTriggerModalOpen, setIsTriggerModalOpen] = useState(false)
   const [viewingReport, setViewingReport] = useState(null)
 
+  // Only the newest request may fill the list, so a slow answer can't replace a later one.
+  const latestRequest = useRef(0)
+
   const loadReports = useCallback(async () => {
+    const request = ++latestRequest.current
+    const isLatest = () => request === latestRequest.current
     try {
-      const res = await competitorsApi.getAll(1, 100)
-      const { items } = await fetchReportsFor(res.data.items)
-      setCompetitors(res.data.items)
-      setReports(items)
+      const competitorId = selectedCompetitorId === 'all' ? undefined : selectedCompetitorId
+      const { data } = await reportsApi.list(competitorId, page, PAGE_SIZE)
+      if (!isLatest()) return
+      setReports(data.items)
+      setTotal(data.total)
+      setError(null)
     } catch (err) {
       console.error('Error listing reports:', err)
-      setError(getErrorMessage(err))
+      if (isLatest()) setError(getErrorMessage(err))
     } finally {
-      setLoading(false)
+      if (isLatest()) setLoading(false)
     }
-  }, [])
+  }, [selectedCompetitorId, page])
 
   const fetchReports = useCallback(() => {
     setLoading(true)
@@ -50,6 +60,24 @@ export default function ReportsPage() {
     fetchReports()
   }, [fetchReports])
 
+  useEffect(() => {
+    competitorsApi
+      .getAll(1, 100)
+      .then((res) => setCompetitors(res.data.items))
+      .catch((err) => console.error('Failed to load the competitor filter:', err))
+  }, [])
+
+  const showCompetitor = (id) => {
+    setSelectedCompetitorId(id)
+    setPage(1)
+  }
+
+  // A new report is the newest of all, so go to where it is listed.
+  const handleQueued = () => {
+    if (selectedCompetitorId === 'all' && page === 1) fetchReports()
+    else showCompetitor('all')
+  }
+
   // While a report is being written, look again every 10 seconds.
   useEffect(() => {
     if (!reports.some(({ status }) => status === 'pending' || status === 'processing')) return
@@ -57,10 +85,7 @@ export default function ReportsPage() {
     return () => clearTimeout(timer)
   }, [reports, loadReports])
 
-  const visibleReports =
-    selectedCompetitorId === 'all'
-      ? reports
-      : reports.filter((report) => report.competitor_id === selectedCompetitorId)
+  const pageCount = Math.ceil(total / PAGE_SIZE)
 
   return (
     <>
@@ -82,7 +107,7 @@ export default function ReportsPage() {
           <select
             aria-label="Competitor"
             value={selectedCompetitorId}
-            onChange={(e) => setSelectedCompetitorId(e.target.value)}
+            onChange={(e) => showCompetitor(e.target.value)}
             className="field max-w-xs"
           >
             <option value="all">All competitors</option>
@@ -93,7 +118,7 @@ export default function ReportsPage() {
             ))}
           </select>
           {!loading && (
-            <p className="text-sm text-muted">{pluralize(visibleReports.length, 'report')}</p>
+            <p className="text-sm text-muted">{pluralize(total, 'report')}</p>
           )}
         </div>
       )}
@@ -106,7 +131,7 @@ export default function ReportsPage() {
           message={error}
           onRetry={fetchReports}
         />
-      ) : visibleReports.length === 0 ? (
+      ) : reports.length === 0 ? (
         <EmptyState
           title="No reports yet"
           description="A report covers a competitor's strengths, weaknesses, pricing, features and market position."
@@ -114,7 +139,7 @@ export default function ReportsPage() {
         />
       ) : (
         <ul className="surface">
-          {visibleReports.map((report) => (
+          {reports.map((report) => (
             <ReportRow
               key={report.id}
               report={report}
@@ -126,16 +151,31 @@ export default function ReportsPage() {
         </ul>
       )}
 
+      {!loading && !error && pageCount > 1 && (
+        <nav aria-label="Report pages" className="mt-6 flex items-center justify-between gap-4">
+          <Button variant="secondary" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>
+            Previous
+          </Button>
+          <span className="text-sm text-muted">
+            Page {page} of {pageCount}
+          </span>
+          <Button variant="secondary" size="sm" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>
+            Next
+          </Button>
+        </nav>
+      )}
+
       <ReportTriggerModal
         isOpen={isTriggerModalOpen}
         onClose={() => setIsTriggerModalOpen(false)}
-        onSuccess={fetchReports}
+        onSuccess={handleQueued}
       />
       <ReportViewModal
         isOpen={Boolean(viewingReport)}
         onClose={() => setViewingReport(null)}
         reportId={viewingReport?.id}
         competitorName={viewingReport?.competitor_name}
+        downloadable={viewingReport?.downloadable}
       />
     </>
   )

@@ -27,7 +27,7 @@ const EMPTY_MESSAGES = {
   completed: 'This report has no written sections.',
 }
 
-export default function ReportViewModal({ isOpen, onClose, reportId, competitorName = 'Competitor' }) {
+export default function ReportViewModal({ isOpen, onClose, reportId, competitorName = 'Competitor', downloadable = true }) {
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(true)
   const { downloadingId, downloadReport } = useReportDownload()
@@ -75,7 +75,7 @@ export default function ReportViewModal({ isOpen, onClose, reportId, competitorN
         <div className="space-y-8">
           <div className="flex items-center justify-between gap-4 rounded-control bg-panel px-4 py-3">
             <ReportStatus status={report.status} />
-            {report.status === 'completed' && (
+            {report.status === 'completed' && downloadable && (
               <Button
                 size="sm"
                 loading={downloadingId === report.id}

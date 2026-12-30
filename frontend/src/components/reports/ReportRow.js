@@ -25,7 +25,7 @@ export default function ReportRow({ report, onView, onDownload, downloading }) {
         <Button variant="secondary" size="sm" onClick={() => onView(report)}>
           View
         </Button>
-        {report.status === 'completed' && (
+        {report.status === 'completed' && report.downloadable !== false && (
           <Button
             variant="secondary"
             size="sm"

@@ -55,3 +55,31 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run build
+
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: uv sync --frozen
+      - run: npm ci --prefix frontend
+      - run: node docs/demo/build.mjs
+      - name: Check PDF exports
+        run: |
+          uv run python - <<'PY'
+          from pathlib import Path
+          from pypdf import PdfReader
+          reports = list(Path("frontend").glob(".preview-*/out/examples/*.pdf"))
+          assert len(reports) == 6
+          for report in reports:
+              text = " ".join(page.extract_text() for page in PdfReader(report).pages).lower()
+              assert "swot analysis" in text and "sources reviewed" in text
+          PY

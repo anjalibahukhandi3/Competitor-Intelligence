@@ -155,9 +155,9 @@ export const competitorsApi = {
 // ─────────────────────────────────────────────
 // Reports API
 // Backend routes:
+//   GET  /reports/
 //   POST /reports/trigger/{competitor_id}
 //   GET  /reports/{report_id}
-//   GET  /reports/{competitor_id}/list
 //   GET  /reports/{report_id}/download
 // ─────────────────────────────────────────────
 
@@ -165,8 +165,9 @@ export const reportsApi = {
   triggerReport: (competitorId) =>
     api.post(`/reports/trigger/${competitorId}`),
   getById: (reportId) => api.get(`/reports/${reportId}`),
-  listForCompetitor: (competitorId, page = 1, size = 20) =>
-    api.get(`/reports/${competitorId}/list`, { params: { page, size } }),
+  // Newest first, for one competitor or, without an id, for all of them.
+  list: (competitorId, page = 1, size = 20) =>
+    api.get('/reports/', { params: { competitor_id: competitorId, page, size } }),
   download: (reportId) =>
     api.get(`/reports/${reportId}/download`, {
       responseType: 'blob',
