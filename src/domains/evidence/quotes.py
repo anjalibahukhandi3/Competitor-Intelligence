@@ -16,6 +16,16 @@ _NUMBER = re.compile(
     re.IGNORECASE,
 )
 _ZERO = re.compile(r"\b(free|nil|zero|no|none|waived|not charged)\b", re.IGNORECASE)
+#: "₹5 per ₹1,000" is another way to write 0.5%.
+_PER_AMOUNT = re.compile(
+    r"(\d[\d,]*(?:\.\d+)?)\s*(?:/-)?\s*(?:per|for every|for each|/)\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*)",
+    re.IGNORECASE,
+)
+_PAISE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:p|ps|paise|paisa)\b", re.IGNORECASE)
+#: Words that nearly every fee has, so they don't tell which fee is meant.
+_COMMON_WORDS = {"fees", "charge", "charges", "with", "from", "each", "other", "your", "transaction"}
+#: Characters around a quote, without spaces, in which the name of its fee has to stand.
+NEAR_BEFORE, NEAR_AFTER = 300, 100
 _SCALE = {"la": 1e5, "cr": 1e7, "k": 1e3, "th": 1e3, "mi": 1e6, "mn": 1e6}
 _DASHES = str.maketrans({"–": "-", "—": "-", "−": "-", "’": "'", "‘": "'", "“": '"', "”": '"'})
 
@@ -36,6 +46,28 @@ class PageText:
         wanted = _bare(quote)
         return len(wanted) >= MIN_QUOTE_LENGTH and wanted in self._bare
 
+    def names_near(self, quote: str, name: str) -> bool:
+        """Tells whether a word of the fee's name stands in the quote or close to it.
+
+        Short quotes such as "No charges" can be on a page many times.
+        """
+        words = {
+            bare
+            for word in re.findall(r"[^\W\d_]{4,}", decoded(name))
+            if (bare := _bare(word)) not in _COMMON_WORDS
+        }
+        if not words:
+            return True
+        wanted = _bare(quote)
+        start = self._bare.find(wanted)
+        while start >= 0:
+            end = start + len(wanted) + NEAR_AFTER
+            around = self._bare[max(0, start - NEAR_BEFORE) : end]
+            if any(word in around for word in words):
+                return True
+            start = self._bare.find(wanted, start + 1)
+        return False
+
 
 def figures_in(quote: str) -> set[float]:
     """Returns every figure a quote gives, e.g. {2, 99, 150000} for "2% (min ₹99), 1.5 lakh"."""
@@ -46,6 +78,10 @@ def figures_in(quote: str) -> set[float]:
         if scale:
             word = scale.lower()
             figures.add(round(number * (_SCALE.get(word) or _SCALE[word[:2]]), 4))
+    for part, whole in _PER_AMOUNT.findall(quote):
+        if amount := float(whole.replace(",", "")):
+            figures.add(round(float(part.replace(",", "")) / amount * 100, 4))
+    figures.update(round(float(paise) / 100, 4) for paise in _PAISE.findall(quote))
     if _ZERO.search(quote):
         figures.add(0.0)
     return figures

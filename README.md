@@ -106,7 +106,7 @@ Reports use the full layout when [Pango](https://doc.courtbouillon.org/weasyprin
 
 Firecrawl requests fresh Markdown for the homepage and pricing page. If pricing fails or shows the homepage, the pricing agent uses the homepage and records that fallback. A failed scrape of both pages cannot create a new snapshot. A partial monitoring scan keeps the last known content for the unavailable page, while a page that no longer exists (404 or 410) counts as removed. The research and pricing prompts each use up to 120,000 characters per page, without link addresses.
 
-When upgrading an existing installation, replace the retired Gemini model in your environment with a supported structured-output model. The examples use `GEMINI_MODEL=gemini-3.6-flash`. Free keys allow about 5 requests a minute and one report makes 5, so calls are paced by `GEMINI_REQUESTS_PER_MINUTE`. Raise it for a paid key. Restart the worker after updating settings. Generate a new report to refresh older PDFs. Missing historical evidence cannot be recovered from an old PDF.
+When upgrading an existing installation, replace the retired Gemini model in your environment with a supported structured-output model. The examples use `GEMINI_MODEL=gemini-3.6-flash`. Free keys allow about 5 requests a minute and one report makes 5, so calls are paced by `GEMINI_REQUESTS_PER_MINUTE`. Google also allows a free key only a few requests a day, 20 for each model in December 2026, which is about four reports. Raise the pace for a paid key. Restart the worker after updating settings. Generate a new report to refresh older PDFs. Missing historical evidence cannot be recovered from an old PDF.
 
 ## Repository structure
 
