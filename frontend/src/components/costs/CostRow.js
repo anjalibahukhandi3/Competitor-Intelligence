@@ -1,0 +1,86 @@
+import { ExternalLink } from 'lucide-react'
+import { describeFee, formatRange } from '@/utils/trueCost'
+import { stripProtocol } from '@/utils/helpers'
+
+const WHEN = {
+  late: 'Only if you pay late',
+  early_repayment: 'Only if you repay early',
+  optional: 'Only if you choose it',
+}
+
+/** One company's total for the chosen use, with the fees behind it. */
+export default function CostRow({ company, cost, longest, period }) {
+  const { lines, extras, low, high, currency, lacksInterest } = cost
+  const share = (amount) => `${longest ? Math.max((amount / longest) * 100, amount > 0 ? 1 : 0) : 0}%`
+
+  return (
+    <li className="row">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h3 className="text-base">
+          {company.company_name}
+          {company.is_own_company && <span className="font-normal text-muted"> (you)</span>}
+        </h3>
+        <p className="tabular-nums">
+          <span className="text-lg font-semibold">{formatRange(low, high, currency)}</span>{' '}
+          <span className="text-sm text-muted">{lacksInterest ? 'plus interest' : period}</span>
+        </p>
+      </div>
+
+      <div aria-hidden="true" className="relative mt-3 h-3 overflow-hidden rounded-full bg-panel">
+        <span className="absolute inset-y-0 left-0 rounded-full bg-key opacity-35 transition-[width] duration-300" style={{ width: share(high) }} />
+        <span className="absolute inset-y-0 left-0 rounded-full bg-key transition-[width] duration-300" style={{ width: share(low) }} />
+      </div>
+      {lacksInterest && (
+        <p className="mt-2 text-sm text-muted">No interest rate was found on the pages read, so only the fees are counted.</p>
+      )}
+
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer text-muted hover:text-ink">What it is made of</summary>
+        <ul className="mt-3 space-y-4">
+          {lines.map((line) => (
+            <Fee key={line.fee.id} fee={line.fee} amount={formatRange(line.low, line.high, currency)} hasTax={line.hasTax} />
+          ))}
+        </ul>
+        {extras.length > 0 && (
+          <>
+            <h4 className="mt-6 font-semibold">Not counted above</h4>
+            <ul className="mt-3 space-y-4">
+              {extras.map((fee) => (
+                <Fee key={fee.id} fee={fee} note={WHEN[fee.when] ?? 'Depends on how you use it'} />
+              ))}
+            </ul>
+          </>
+        )}
+      </details>
+    </li>
+  )
+}
+
+function Fee({ fee, amount, hasTax, note }) {
+  return (
+    <li>
+      <div className="flex justify-between gap-6">
+        <p>
+          <span className="font-medium">{fee.name}</span>
+          <span className="text-muted">
+            {' '}
+            {describeFee(fee)}
+            {fee.product && `, ${fee.product}`}
+          </span>
+        </p>
+        <p className="shrink-0 text-right tabular-nums">
+          {amount ?? <span className="text-muted">{note}</span>}
+          {hasTax && <span className="block text-muted">with GST</span>}
+        </p>
+      </div>
+      {fee.condition && <p className="mt-1 text-muted">{fee.condition}</p>}
+      <p className="mt-1 max-w-prose text-muted">
+        “{fee.quote}”{' '}
+        <a href={fee.source_url} target="_blank" rel="noopener noreferrer" className="link inline-flex items-center gap-1">
+          {stripProtocol(fee.source_url)}
+          <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+        </a>
+      </p>
+    </li>
+  )
+}

@@ -229,6 +229,22 @@ export const pricesApi = {
   getHistory: () => api.get('/prices'),
 }
 
+/** What customers of each competitor pay, taken from their fee pages and terms. */
+export const feesApi = {
+  getAll: () => api.get('/fees'),
+  read: (competitorId) => api.post(`/fees/${competitorId}/read`),
+}
+
+/** What each competitor claims, next to what its app reviews say. */
+export const promisesApi = {
+  getAll: () => api.get('/promises'),
+  /** appStoreUrl can be left out once one is saved. */
+  check: (competitorId, appStoreUrl) =>
+    api.post(`/promises/${competitorId}/check`, appStoreUrl ? { app_store_url: appStoreUrl } : {}, {
+      skipErrorToast: true,
+    }),
+}
+
 export const askApi = {
   /** earlier: [{ question, answer }] of the same conversation, at most five */
   ask: (question, earlier = []) =>

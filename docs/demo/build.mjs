@@ -19,6 +19,7 @@ writeFileSync('next.config.js', `module.exports = {
   outputFileTracingRoot: __dirname, experimental: { cpus: 2 }
 }`)
 cpSync(new URL('./sample.js', import.meta.url), 'src/services/api.js')
+cpSync(new URL('./features.mjs', import.meta.url), 'src/services/features.mjs')
 writeFileSync('src/contexts/AuthContext.js', `
 'use client'
 import { useRouter, usePathname } from 'next/navigation'
