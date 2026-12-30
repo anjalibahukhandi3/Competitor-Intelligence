@@ -1,8 +1,5 @@
 """
 User domain — SQLAlchemy 2.0 declarative model.
-
-This is the ONLY file modified in Milestone 1.
-No repository, service, or API route is included here.
 """
 
 import uuid
@@ -86,6 +83,24 @@ class User(Base):
         nullable=False,
         server_default=func.now(),
         comment="Row creation timestamp, set by PostgreSQL at INSERT",
+    )
+
+    # ------------------------------------------------------------------
+    # Profile — asked for at sign-up, editable in Settings.
+    # ------------------------------------------------------------------
+    first_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    company: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, comment="Company the user works for"
+    )
+
+    # ------------------------------------------------------------------
+    # Sign-ins from before this moment are no longer accepted.
+    # ------------------------------------------------------------------
+    password_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="Last password change; older access tokens are rejected",
     )
 
     def __repr__(self) -> str:

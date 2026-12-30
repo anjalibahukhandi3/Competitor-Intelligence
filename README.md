@@ -67,6 +67,23 @@ Register a new account, then fill it with four fictional companies and half a ye
 uv run python create_test_data.py you@example.com
 ```
 
+## Where each feature lives
+
+Every screen in `frontend/src/app` calls the API through `frontend/src/services/api.js`. The API routes are in `src/api/v1`, the rules and database tables in `src/domains`, and the background jobs in `src/jobs/tasks.py`. Table changes are in `migrations/versions`.
+
+| Feature | Screen | API route file | Rules and tables | Background job |
+|---|---|---|---|---|
+| Sign-up, sign-in, profile and passwords | `auth/`, `settings` | `auth.py` | `users` | None |
+| Competitors, and what to watch | `competitors` | `competitors.py` | `competitors` | `trigger_monitoring_polling` |
+| Monitoring, before and after | `monitoring` | `monitoring.py`, `snapshots.py` | `snapshots` | `run_competitor_monitoring_task` |
+| Reports and PDFs | `reports` | `reports.py` | `reports`, `src/ai`, `src/core/pdf` | `generate_report_task`, `trigger_weekly_report_emails` |
+| Compare | `compare` | `comparison.py` | `comparison` | Uses saved prices and reports |
+| Price history | `prices` | `prices.py` | `prices` | Read during checks and reports |
+| Ask your data | `ask` | `ask.py` | `ask` | None |
+| Alerts | `alerts` | `alerts.py` | `alerts` | `send_change_alerts_task` |
+
+`docs/demo` holds sample data for the public demo only. The app itself never uses it.
+
 ## Report coverage
 
 The worker saves structured research, pricing tiers, news, hiring, SWOT and recommendations before rendering the PDF. The PDF also includes recorded changes and the source URLs supplied by the research tools. The [example report](docs/sample-report.pdf) uses fictional data.
@@ -138,7 +155,7 @@ docker compose --env-file .env.production -f docker/docker-compose.production.ym
 
 The production template keeps PostgreSQL and Redis private and binds the frontend and API to loopback. Put a TLS-terminating reverse proxy in front of them, route the frontend host to port 3000 and the API host to port 8000, and set `PUBLIC_API_BASE_URL` and `CORS_ALLOWED_ORIGINS` to those HTTPS origins. Report PDFs use a shared persistent volume between the API and worker. Back up PostgreSQL and that report volume before upgrades.
 
-**This repository is not yet cleared for real users or sensitive production data.** The browser stores its bearer token in JavaScript-readable storage, and the application lacks login rate limiting, email verification, and password recovery. These are release blockers that require implementation and security review; stricter deployment settings alone do not solve them. A production deployment also needs a verified TLS proxy, provider credentials, backups, and monitoring configured for its host.
+**This repository is not yet cleared for real users or sensitive production data.** The browser stores its bearer token in JavaScript-readable storage, and the application lacks login rate limiting and email verification. These are release blockers that require implementation and security review; stricter deployment settings alone do not solve them. A production deployment also needs a verified TLS proxy, provider credentials, backups, and monitoring configured for its host.
 
 ## Checks
 

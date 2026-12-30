@@ -19,6 +19,12 @@ class UserRepository:
         await self.db.refresh(user)
         return user
 
+    async def update(self, user: User) -> User:
+        """Saves the changes made to a loaded user."""
+        await self.db.commit()
+        await self.db.refresh(user)
+        return user
+
     async def get_by_email(self, email: str) -> User | None:
         """Retrieves a user by their email address."""
         statement = select(User).where(User.email == email)
