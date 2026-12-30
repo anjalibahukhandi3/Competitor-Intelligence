@@ -1,6 +1,6 @@
 /** Works out what a customer pays from the separate fees a company publishes. */
 
-/** GST on financial services in India. Interest is exempt. */
+/** GST on financial services in India, added when a company says its fee is without it. */
 const GST = 0.18
 
 /** What people pay for. `inputs` are the amounts a visitor can change. */
@@ -90,7 +90,7 @@ export function trueCost(fees, use, inputs) {
       extras.push(fee)
       continue
     }
-    const tax = fee.tax_extra && currency === 'INR' && !isInterest(fee) ? 1 + GST : 1
+    const tax = fee.tax_extra && currency === 'INR' ? 1 + GST : 1
     lines.push({
       fee,
       hasTax: tax > 1,
