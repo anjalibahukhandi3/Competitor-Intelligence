@@ -28,8 +28,17 @@ class UserRepository:
         return user
 
     async def get_by_email(self, email: str) -> User | None:
-        """Retrieves a user by their email address."""
-        statement = select(User).where(User.email == email)
+        """Retrieves a user by their email address, whatever its capitals.
+
+        Older versions could keep two accounts that differ only in capitals, so
+        the address exactly as given comes first.
+        """
+        statement = (
+            select(User)
+            .where(func.lower(User.email) == email.lower())
+            .order_by((User.email == email).desc(), User.created_at)
+            .limit(1)
+        )
         result = await self.db.execute(statement)
         return result.scalar_one_or_none()
 

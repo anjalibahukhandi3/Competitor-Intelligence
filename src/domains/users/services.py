@@ -54,7 +54,7 @@ class UserService:
 
         hashed_pwd = hash_password(data.password)
         user = User(
-            email=data.email,
+            email=data.email.lower(),
             hashed_password=hashed_pwd,
             first_name=data.first_name,
             last_name=data.last_name,
@@ -91,15 +91,23 @@ class UserService:
         session_id = await self.repository.start_session(user.id, expires_at)
         return create_access_token(user.id, email=user.email, session_id=session_id)
 
-    async def verify_email(self, token: str) -> None:
-        """Confirms an email address with the token from the emailed link."""
+    async def verify_email(self, token: str, password: str) -> str:
+        """Confirms an email address and signs its owner in.
+
+        The password proves that the person who opened the email also made the
+        account. Otherwise someone could sign up with another person's address
+        and wait for them to confirm it.
+        """
         user_id = read_email_verification_token(token)
         user = await self.repository.get_by_id(user_id) if user_id else None
         if user is None or not user.is_active:
             raise ValueError("This link has expired. Ask for a new one.")
+        if not verify_password(password, user.hashed_password):
+            raise ValueError("This is not the password of the new account")
         if not user.email_verified_at:
             user.email_verified_at = datetime.now(timezone.utc)
             await self.repository.update(user)
+        return await self._start_session(user)
 
     async def update_profile(self, user: User, data: UserProfile) -> User:
         """Saves the supplied details. An empty value removes the old one."""

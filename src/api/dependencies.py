@@ -38,6 +38,12 @@ def clear_session_cookie(response: Response) -> None:
     )
 
 
+def is_from_own_website(request: Request) -> bool:
+    """False when a browser says that another website sent the request."""
+    origin = request.headers.get("origin")
+    return not origin or origin in settings.allowed_origins
+
+
 def get_access_token(request: Request, bearer: str | None = Depends(oauth2_scheme)) -> str | None:
     """Returns the caller's token from the header or, without one, from the cookie.
 
@@ -46,8 +52,7 @@ def get_access_token(request: Request, bearer: str | None = Depends(oauth2_schem
     """
     if bearer:
         return bearer
-    origin = request.headers.get("origin")
-    if request.method not in _READ_ONLY_METHODS and origin and origin not in settings.allowed_origins:
+    if request.method not in _READ_ONLY_METHODS and not is_from_own_website(request):
         return None
     return request.cookies.get(SESSION_COOKIE)
 

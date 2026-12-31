@@ -1,5 +1,7 @@
 """API endpoints for registration, login, the user's profile and passwords."""
 
+from ipaddress import ip_address, ip_network
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from jose import JWTError
 from redis.exceptions import RedisError
@@ -10,6 +12,7 @@ from src.api.dependencies import (
     clear_session_cookie,
     get_access_token,
     get_current_user,
+    is_from_own_website,
     set_session_cookie,
 )
 from src.config import settings
@@ -51,11 +54,17 @@ MINUTE, HOUR = 60, 60 * 60
 
 
 def _caller_address(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """The visitor's network address. One IPv6 connection has a whole /64 block of them."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return host
+    return str(ip_network((address, 64), strict=False)) if address.version == 6 else host
 
 
 def _login_key(request: Request, email: str) -> str:
-    """Counts wrong passwords per visitor and account, so nobody can lock someone else out."""
+    """Counts wrong passwords per visitor and account, so one visitor cannot lock out another."""
     return f"{_caller_address(request)} {email}"
 
 
@@ -154,11 +163,14 @@ async def login(
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Sign out")
 async def logout(
+    request: Request,
     response: Response,
     token: str | None = Depends(get_access_token),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Ends the sign-in on the server, so a copy of its token is of no use either."""
+    if not is_from_own_website(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sign out on the website")
     clear_session_cookie(response)
     if not token:
         return
@@ -264,17 +276,20 @@ async def resend_verification(
     )
 
 
-@router.post("/verify-email", response_model=MessageResponse, summary="Confirm an email address")
+@router.post("/verify-email", response_model=TokenResponse, summary="Confirm an email address")
 async def verify_email(
     data: EmailVerification,
+    request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
-) -> MessageResponse:
-    """Uses the token from the emailed link."""
+) -> TokenResponse:
+    """Takes the token from the emailed link and the account's password, and signs in."""
+    await count_attempt("verify-email", _caller_address(request), limit=20, seconds=15 * MINUTE)
     try:
-        await UserService(UserRepository(db)).verify_email(data.token)
+        token = await UserService(UserRepository(db)).verify_email(data.token, data.password)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return MessageResponse(message="Your email address is confirmed. You can sign in now.")
+    return _token_response(response, token)
 
 
 async def _may_email(user_id: str, purpose: str) -> bool:

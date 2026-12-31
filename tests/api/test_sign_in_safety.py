@@ -2,6 +2,7 @@
 
 import uuid
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -9,6 +10,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.api.dependencies import SESSION_COOKIE
+from src.api.v1.auth import _caller_address
 from src.config import Settings, settings
 from src.core.security import (
     create_access_token,
@@ -123,6 +125,32 @@ async def test_other_websites_cannot_make_changes_with_the_cookie() -> None:
         assert (await browser.patch("/auth/me", json=change, headers=WEBSITE)).status_code == 200
 
 
+async def test_other_websites_cannot_sign_someone_out() -> None:
+    async with _browser() as browser:
+        await _sign_in(browser)
+        response = await browser.post("/auth/logout", headers={"Origin": "https://evil.example"})
+        assert response.status_code == 403
+        assert (await browser.get("/auth/me")).status_code == 200
+
+
+async def test_capitals_in_an_email_address_make_no_second_account() -> None:
+    async with _browser() as browser:
+        account = _new_account()
+        capitals = {**account, "email": account["email"].replace("safe", "SAFE")}
+        assert (await browser.post("/auth/register", json=capitals)).json()["email"] == account["email"]
+        assert (await browser.post("/auth/register", json=account)).status_code == 400
+        for form in (account, capitals):
+            assert (await browser.post("/auth/login", json=form)).status_code == 200
+
+
+def test_one_ipv6_connection_counts_as_one_visitor() -> None:
+    def visitor(host: str) -> str:
+        return _caller_address(SimpleNamespace(client=SimpleNamespace(host=host)))
+
+    assert visitor("2001:db8:1:2::5") == visitor("2001:db8:1:2:ffff::9") != visitor("2001:db8:1:3::5")
+    assert visitor("203.0.113.7") == "203.0.113.7"
+
+
 async def test_a_token_without_a_session_is_refused() -> None:
     async with _browser() as browser:
         await _sign_in(browser)
@@ -186,8 +214,15 @@ async def test_new_accounts_confirm_their_email_address(emails) -> None:
         assert wrong.status_code == 400
 
         token = _token_in(emails.await_args)
+        # Someone else's address: its owner opens the link, but never chose this password.
+        stranger = await browser.post("/auth/verify-email", json={"token": token, "password": "TheirOwn123"})
+        assert stranger.status_code == 400
+        assert (await browser.post("/auth/login", json=account)).status_code == 403
+
+        confirm = {"token": token, "password": PASSWORD}
         for _ in range(2):  # Opening the link again does no harm.
-            assert (await browser.post("/auth/verify-email", json={"token": token})).status_code == 200
+            assert (await browser.post("/auth/verify-email", json=confirm)).status_code == 200
+        assert (await browser.get("/auth/me")).json()["email"] == account["email"]
         assert (await browser.post("/auth/login", json=account)).status_code == 200
 
 
@@ -200,7 +235,7 @@ async def test_a_new_confirmation_link_can_be_sent(emails) -> None:
         assert known.status_code == 202 and known.json() == unknown.json()
         assert emails.await_count == 2
 
-        await browser.post("/auth/verify-email", json={"token": _token_in(emails.await_args)})
+        await browser.post("/auth/verify-email", json={"token": _token_in(emails.await_args), "password": PASSWORD})
         await browser.post("/auth/resend-verification", json={"email": account["email"]})
         assert emails.await_count == 2
 
@@ -211,7 +246,7 @@ async def test_only_a_confirmation_token_confirms_an_address(emails) -> None:
         with patch("src.core.security.EMAIL_VERIFICATION_HOURS", -1):
             expired = create_email_verification_token(user_id)
         for token in (expired, create_access_token(user_id), create_password_reset_token(user_id, "any"), "x"):
-            assert (await browser.post("/auth/verify-email", json={"token": token})).status_code == 400
+            assert (await browser.post("/auth/verify-email", json={"token": token, "password": PASSWORD})).status_code == 400
 
 
 async def test_sign_up_says_so_when_confirmation_emails_cannot_be_sent(emails) -> None:

@@ -54,9 +54,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       ENV: production
       DEBUG: "false"
-      # Only the reverse proxy can reach this port, so take the visitor's address from it.
-      # Sign-in limits count per address. See the README for what the proxy must send.
-      FORWARDED_ALLOW_IPS: "*"
+      # Sign-in limits count per visitor, so take the visitor's address from the reverse proxy,
+      # which reaches this container through Docker's own networks. Do not use "*": visitors
+      # could then make up their address.
+      FORWARDED_ALLOW_IPS: "127.0.0.1,172.16.0.0/12,192.168.0.0/16"
     ports:
       # Keep the application private; terminate TLS at a trusted reverse proxy.
       - "127.0.0.1:${APP_PORT:-8000}:8000"

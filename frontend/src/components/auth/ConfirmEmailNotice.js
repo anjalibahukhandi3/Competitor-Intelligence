@@ -26,7 +26,7 @@ export default function ConfirmEmailNotice({ email, onBack }) {
       <h1 className="text-3xl">Confirm your email</h1>
       <p role="status" className="mt-4">
         We sent a link to <strong className="break-words">{email}</strong>. Open it to finish setting up your
-        account, then sign in. Check your spam folder if it does not arrive.
+        account. Check your spam folder if it does not arrive.
       </p>
       <Button onClick={sendAgain} loading={sending} className="mt-8 w-full">
         Send the link again

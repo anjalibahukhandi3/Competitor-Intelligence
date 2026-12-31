@@ -1,10 +1,12 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { useForm } from 'react-hook-form'
+import InputField from '@/components/forms/InputField'
 import Button from '@/components/ui/Button'
-import { authApi } from '@/services/api'
+import { useAuth } from '@/contexts/AuthContext'
 import { getErrorMessage } from '@/utils/helpers'
 
 /** Opened from the link in the confirmation email, with ?token= */
@@ -18,49 +20,55 @@ export default function VerifyEmailPage() {
 }
 
 function VerifyEmail() {
+  const router = useRouter()
+  const { confirmEmail } = useAuth()
   const token = useSearchParams().get('token')
-  const [state, setState] = useState('waiting')
-  const [error, setError] = useState(token ? null : 'This link is incomplete.')
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm({ defaultValues: { password: '' } })
 
-  // On a click, because mail programs open links to check them.
-  const confirm = async () => {
-    setState('sending')
-    setError(null)
+  const confirm = async ({ password }) => {
     try {
-      await authApi.verifyEmail(token)
-      setState('confirmed')
+      await confirmEmail(token, password)
+      router.push('/dashboard')
     } catch (err) {
-      setError(getErrorMessage(err, 'Your email address could not be confirmed.'))
-      setState('waiting')
+      setError('password', { message: getErrorMessage(err, 'Your email address could not be confirmed') })
     }
-  }
-
-  if (state === 'confirmed') {
-    return (
-      <>
-        <h1 className="text-3xl">Email confirmed</h1>
-        <p role="status" className="mt-4">Your account is ready. You can sign in now.</p>
-        <Link href="/auth/login" className="link mt-8 inline-block">
-          Go to sign in
-        </Link>
-      </>
-    )
   }
 
   return (
     <>
       <h1 className="text-3xl">Confirm your email</h1>
-      {error ? (
-        <p role="alert" className="mt-4 text-danger">
-          {error} Sign in with your password to get a new one.
-        </p>
+      {token ? (
+        <>
+          <p className="mt-2 text-muted">Enter the password you chose when you signed up.</p>
+          <form onSubmit={handleSubmit(confirm)} className="mt-8 space-y-5" noValidate>
+            <InputField
+              label="Password"
+              type="password"
+              autoComplete="current-password"
+              error={errors.password?.message}
+              {...register('password', { required: 'Password is required' })}
+            />
+            <Button type="submit" loading={isSubmitting} className="w-full">
+              Confirm and sign in
+            </Button>
+          </form>
+          <p className="mt-8 text-sm text-muted">
+            Not your account?{' '}
+            <Link href="/auth/forgot-password" className="link">
+              Set your own password
+            </Link>{' '}
+            to take it over, or close this page.
+          </p>
+        </>
       ) : (
-        <p className="mt-4">One click, and your account is ready to use.</p>
-      )}
-      {token && (
-        <Button onClick={confirm} loading={state === 'sending'} className="mt-8 w-full">
-          Confirm my email
-        </Button>
+        <p role="alert" className="mt-4 text-danger">
+          This link is incomplete. Sign in with your password to get a new one.
+        </p>
       )}
       <Link href="/auth/login" className="link mt-8 inline-block">
         Back to sign in

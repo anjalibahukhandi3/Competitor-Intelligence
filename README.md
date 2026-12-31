@@ -187,7 +187,7 @@ docker compose --env-file .env.production -f docker/docker-compose.production.ym
 docker compose --env-file .env.production -f docker/docker-compose.production.yml up -d
 ```
 
-The production template keeps PostgreSQL and Redis private and binds the frontend and API to loopback. Put a TLS-terminating reverse proxy in front of them, route the frontend host to port 3000 and the API host to port 8000, and set `PUBLIC_API_BASE_URL` and `CORS_ALLOWED_ORIGINS` to those HTTPS origins. Both hosts must belong to the same domain, such as `app.example.com` and `api.example.com`, or browsers will not send the sign-in cookie. Let the proxy replace `X-Forwarded-For` with the visitor's address, not add to it, because sign-in limits count per address. Report PDFs use a shared persistent volume between the API and worker. Back up PostgreSQL and that report volume before upgrades.
+The production template keeps PostgreSQL and Redis private and binds the frontend and API to loopback. Put a TLS-terminating reverse proxy in front of them, route the frontend host to port 3000 and the API host to port 8000, and set `PUBLIC_API_BASE_URL` and `CORS_ALLOWED_ORIGINS` to those HTTPS origins. Both hosts must belong to the same domain, such as `app.example.com` and `api.example.com`, or browsers will not send the sign-in cookie. The proxy must send `X-Forwarded-For`, because sign-in limits count per visitor. If it reaches the API from outside Docker's usual networks, add its address to `FORWARDED_ALLOW_IPS` in the compose file. Report PDFs use a shared persistent volume between the API and worker. Back up PostgreSQL and that report volume before upgrades.
 
 **This repository is not yet cleared for real users or sensitive production data.** Sign-in uses the design below, which still needs an independent security review. A production deployment also needs a verified TLS proxy, provider credentials, backups, and monitoring configured for its host.
 
@@ -196,7 +196,7 @@ The production template keeps PostgreSQL and Redis private and binds the fronten
 - The browser holds the sign-in in a cookie that scripts on the page cannot read. The API accepts changes made with it only from the addresses in `CORS_ALLOWED_ORIGINS`. Scripts can send the token from `POST /auth/login` in an `Authorization: Bearer` header instead.
 - Every sign-in is recorded in `user_sessions`. Signing out ends that one, and a new password ends all of them.
 - After 10 wrong passwords in 15 minutes, a visitor has to wait, or reset the password, before trying that account again. Sign-ups are limited to 20 an hour for each network address, and so are requests for account emails. The counts are kept in Redis; without Redis nothing is blocked.
-- In production, new users open an emailed link before their first sign-in. `REQUIRE_EMAIL_VERIFICATION` changes this. Accounts from before this version count as confirmed.
+- In production, new users open an emailed link and enter their password there before their first sign-in. `REQUIRE_EMAIL_VERIFICATION` changes this. Accounts from before this version count as confirmed.
 
 ## Checks
 

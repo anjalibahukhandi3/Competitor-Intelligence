@@ -28,6 +28,11 @@ export function AuthProvider({ children }) {
       .catch(() => {})
   }, [isAuthenticated])
 
+  const confirmEmail = async (token, password) => {
+    await authApi.verifyEmail(token, password)
+    setIsAuthenticated(true)
+  }
+
   /** `code` tells a wrong password apart from an address that is not confirmed yet. */
   const login = async (credentials) => {
     try {
@@ -66,7 +71,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, loading, login, confirmEmail, register, logout }}>
       {children}
     </AuthContext.Provider>
   )

@@ -107,7 +107,11 @@ export const authApi = {
   resetPassword: (token, new_password) =>
     api.post('/auth/reset-password', { token, new_password }, { skipErrorToast: true }),
 
-  verifyEmail: (token) => api.post('/auth/verify-email', { token }, { skipErrorToast: true }),
+  /** Needs the password too, so that nobody confirms an account that someone else made. Signs in. */
+  verifyEmail: async (token, password) => {
+    const response = await api.post('/auth/verify-email', { token, password }, { skipErrorToast: true })
+    markSignedIn(response.data)
+  },
   resendVerification: (email) =>
     api.post('/auth/resend-verification', { email }, { skipErrorToast: true }),
 

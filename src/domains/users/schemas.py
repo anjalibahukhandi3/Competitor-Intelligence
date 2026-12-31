@@ -64,9 +64,12 @@ class VerificationRequest(BaseModel):
 
 
 class EmailVerification(BaseModel):
-    """The token from the emailed link."""
+    """The token from the emailed link, and the password of the new account."""
 
     token: str
+    password: str
+
+    _password_length = field_validator("password")(_fits_bcrypt_limit)
 
 
 class MessageResponse(BaseModel):
