@@ -170,6 +170,7 @@ class PlainReportRenderer:
             style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), *style]),
             spaceBefore=3,
             spaceAfter=7,
-            splitInRow=1,
+            # Only a row that may not fit on one page is split, as a split row is harder to read.
+            splitInRow=int(any(len(cell) > 15 for row in rows for cell in row if isinstance(cell, list))),
             **options,
         )

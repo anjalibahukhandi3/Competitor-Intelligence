@@ -192,7 +192,11 @@ def _pricing(report: Report, pricing: dict[str, Any], website: str) -> list[Bloc
             for tier in tiers
         ], columns=["Plan or product", "Price", "Billed", "What it includes"]))
     charges = [
-        [clean(charge.get("name")), clean(charge.get("amount")), clean(charge.get("condition")) or "None stated"]
+        [
+            ": ".join(filter(None, (clean(charge.get("product")), clean(charge.get("name"))))),
+            clean(charge.get("amount")),
+            clean(charge.get("condition")) or "None stated",
+        ]
         for charge in _rows(pricing.get("other_charges"))
         if clean(charge.get("name")) and clean(charge.get("amount"))
     ]

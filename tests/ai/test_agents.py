@@ -313,4 +313,6 @@ class TestReportGenerationAgent:
 
         assert isinstance(result, ReportGenerationAgentOutput)
         assert result.summary == "AcmeCorp is expanding rapidly."
+        for name, points in result.swot:
+            assert getattr(result, name).splitlines() == [f"• {point}" for point in points]
         mock_gemini.extract_structured.assert_awaited_once()

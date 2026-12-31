@@ -132,6 +132,9 @@ class AppStoreClient:
                     break
                 reviews.update(new)
         if not reviews:
+            # Apple's list is empty for every app at times, also for apps with many reviews.
+            if details.get("userRatingCount"):
+                raise AppException("Apple is not showing this app's reviews at the moment. Please try again later.")
             raise AppException("Apple lists no written reviews for this app in this country.")
         rating = details.get("averageUserRating")
         return AppReviews(

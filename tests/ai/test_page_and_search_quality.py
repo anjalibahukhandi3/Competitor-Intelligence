@@ -25,6 +25,7 @@ from src.ai.schemas import (
     PricingAgentOutput,
 )
 from src.ai.text import is_same_site, linked_hosts, readable_text
+from src.domains.competitors.watching import default_pages, pricing_url
 
 SITE = "https://acme.com"
 COMPANY = {"competitor_id": "c1", "competitor_name": "Acme", "competitor_url": SITE}
@@ -91,10 +92,11 @@ async def test_charges_outside_the_plans_are_kept_when_the_page_proves_them() ->
             charge("42% per annum", "charged at 42% per annum"),
             charge("40% per annum", "charged at 42% per annum"),
             charge("5%", "a fee of 5%"),
+            charge("₹1,300", "Above ₹50,000: ₹1,300"),
         ],
     )
-    result = await PricingAgent(AsyncMock(), gemini).extract("Acme", SITE, "Interest is charged at **42%** per annum")
-    assert [item.amount for item in result.other_charges] == ["42% per annum"]
+    result = await PricingAgent(AsyncMock(), gemini).extract("Acme", SITE, "Interest is charged at **42%** per annum\n| Above ₹50,000 | ₹1,300 |")
+    assert [item.amount for item in result.other_charges] == ["42% per annum", "₹1,300"]
 
 
 async def test_one_report_fetches_a_page_once() -> None:
@@ -105,10 +107,10 @@ async def test_one_report_fetches_a_page_once() -> None:
 
 async def test_news_asks_for_dated_recent_articles_and_lists_the_ones_used() -> None:
     tavily, gemini = AsyncMock(), AsyncMock()
-    tavily.search.return_value = [{"url": "https://n.com/1"}, {"url": "https://n.com/other"}]
+    tavily.search.return_value = [{"url": f"https://n.com/{name}"} for name in ("1", "2", "other")]
     gemini.extract_structured.return_value = NewsAgentOutput(
         items=[
-            NewsItem(headline="A", source="N", summary="A", url="https://n.com/1"),
+            NewsItem(headline="A", source="N", summary="A", url="https://n.com/1", other_urls=["https://n.com/2", "https://no.com"]),
             NewsItem(headline="A2", source="N", summary="A", url="https://n.com/other", event="Funding"),
             NewsItem(headline="A3", source="N", summary="A", url="https://n.com/other", event="funding "),
             NewsItem(headline="B", source="N", summary="B", url="https://made-up.com"),
@@ -119,7 +121,7 @@ async def test_news_asks_for_dated_recent_articles_and_lists_the_ones_used() -> 
     result = await NewsAgent(tavily, gemini).run(NewsAgentInput(**COMPANY))
     assert tavily.search.await_args.kwargs["topic"] == "news"
     assert [item.headline for item in result.items] == ["A", "A2", "B"]
-    assert result.source_urls == ["https://n.com/1", "https://n.com/other"]
+    assert result.source_urls == ["https://n.com/1", "https://n.com/2", "https://n.com/other"]
     assert result.items[2].url is None
 
 
@@ -171,6 +173,9 @@ async def test_search_sends_the_date_limit_only_when_asked(monkeypatch) -> None:
         ("https://in.linkedin.com/posts/asha-rao_hiring-1", False),
         ("https://www.linkedin.com/in/asha-rao", False),
         ("https://www.linkedin.com/company/acme/jobs", True),
+        ("https://www.youtube.com/watch?v=1", False),
+        ("https://uk.investing.com/equities/acme", False),
+        ("https://netflix.com/news/acme-quotes-new-price", True),
         ("https://news.com/topic/acme", False),
         ("https://news.com/tag/upi/", False),
         ("https://news.com/2026/acme-topics-explained", True),
@@ -179,3 +184,13 @@ async def test_search_sends_the_date_limit_only_when_asked(monkeypatch) -> None:
 )
 def test_collections_and_personal_pages_are_not_sources(address, usable) -> None:
     assert bool(usable_results([{"url": address}])) is usable
+
+
+def test_a_fees_page_is_read_before_the_guessed_pricing_address() -> None:
+    pages = default_pages("https://acme.com")
+    fees = {"url": "https://acme.com/faq", "label": "Fees", "kind": "fees"}
+    own = {"url": "https://acme.com/plans", "label": "Plans", "kind": "pricing"}
+
+    assert pricing_url(pages, "https://acme.com") == "https://acme.com/pricing"
+    assert pricing_url([*pages, fees], "https://acme.com") == "https://acme.com/faq"
+    assert pricing_url([own, fees], "https://acme.com") == "https://acme.com/plans"

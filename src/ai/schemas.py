@@ -47,6 +47,10 @@ class Charge(BaseModel):
     """A fee, rate or penalty outside the plans, as printed on the page."""
 
     name: str = Field(description="What it is for, e.g. 'Interest on card spending'")
+    product: str | None = Field(
+        default=None,
+        description="Product or section of the page it belongs to, e.g. 'Credit card'; null when the page does not say",
+    )
     amount: str = Field(description="Figure as shown, e.g. '42% per annum' or 'Up to ₹1,300'")
     condition: str | None = Field(default=None, description="When it applies, or what is free first")
     quote: str = Field(description="The exact words of the page that give the amount")
@@ -87,6 +91,10 @@ class NewsItem(BaseModel):
             "unfavourable facts such as a lower valuation"
         ))
     url: str | None = Field(default=None, description="Address of the article, copied from the search result")
+    other_urls: list[str] = Field(
+        default_factory=list,
+        description="Addresses of the other search results whose facts are in the summary, copied exactly",
+    )
 
 
 class Recommendation(BaseModel):

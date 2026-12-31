@@ -82,6 +82,13 @@ async def test_missing_reviews_are_explained(monkeypatch, status, message) -> No
         await AppStoreClient().read(AppAddress("in", "473941634"))
 
 
+async def test_an_empty_list_for_a_rated_app_is_called_temporary(monkeypatch) -> None:
+    app = {"results": [{"trackName": "Paytm", "averageUserRating": 4.6, "userRatingCount": 900}], "feed": {}}
+    _answer_with(monkeypatch, lambda request: httpx.Response(200, json=app))
+    with pytest.raises(AppException, match="try again later"):
+        await AppStoreClient().read(AppAddress("in", "473941634"))
+
+
 @pytest.mark.parametrize(
     ("supporting", "against", "verdict"),
     [(2, 0, "not_enough_reviews"), (3, 7, "broken"), (7, 3, "kept"), (4, 6, "mixed"), (0, 3, "broken")],

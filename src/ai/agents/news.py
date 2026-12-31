@@ -20,7 +20,8 @@ def _used_sources(result: NewsAgentOutput, search_results: list[dict[str, str]])
     for item in result.items:
         if item.url not in found:
             item.url = None
-    return list(dict.fromkeys(item.url for item in result.items if item.url))
+        item.other_urls = [url for url in dict.fromkeys(item.other_urls) if url in found and url != item.url]
+    return list(dict.fromkeys(url for item in result.items for url in (item.url, *item.other_urls) if url))
 
 
 class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
@@ -59,11 +60,15 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
             f"Raw Search Results from Tavily:\n{formatted_results}\n\n"
             f"Analyze the search results for {input.competitor_name}. Leave out results about another company or "
             f"thing with a similar name, and results that only mention it in passing. Return one item for each event: when several articles report the same event, "
-            f"use the most detailed one and give the others' important facts in its summary. Extract individual news items with "
+            f"use the most detailed one, give the others' important facts in its summary and list their addresses in other_urls. "
+            f"When articles differ, give the more careful version: an approval that one of them calls in-principle is in-principle. "
+            f"Keep separate plans separate, and keep limits such as 'up to'. Extract individual news items with "
             f"headlines, sources, the published_date given (null when there is none), the url copied exactly, sentiment, and short summaries. "
             f"Compare the date with the text. When the text is about an earlier time, such as figures of years "
             f"ago, leave the result out. Leave out outage trackers and status pages built from user reports. "
-            f"When a source gives a rank, add the size or share behind it, and mention losses it states. "
+            f"When a source gives a rank, add the size or share behind it, and mention losses and growth it states. "
+            f"Owners selling their shares is not a sign of confidence. Name whoever holds a view or a doubt, as the "
+            f"article does. Leave out share price pages, and results of a quarter that an article reported earlier. "
             f"Report bad news and open conditions as carefully as good news: a deal that still needs approval is "
             f"planned, not secured, and a mixed story is not positive. "
             f"Classify overall media sentiment and extract recurring themes."

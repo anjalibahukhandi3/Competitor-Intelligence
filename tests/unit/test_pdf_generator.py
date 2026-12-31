@@ -41,7 +41,7 @@ def sample_report() -> Report:
                 }
             ],
             "other_charges": [
-                {"name": "Late payment", "amount": "$15", "condition": "after 7 days", "quote": "Late payment: $15"},
+                {"name": "Late payment", "product": "Card", "amount": "$15", "condition": "after 7 days", "quote": "Late payment: $15"},
             ],
         },
         "news": {
@@ -245,7 +245,7 @@ def test_both_layouts_contain_the_evidence(sample_report: Report, read_pdf) -> N
         "Real-time diff tracking",
         "$49/mo",
         "Daily alerts",
-        "Late payment",
+        "Card: Late payment",
         "after 7 days",
         "Acme launches v2",
         "Backend Dev",

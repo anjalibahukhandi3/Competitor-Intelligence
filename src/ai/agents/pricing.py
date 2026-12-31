@@ -75,7 +75,11 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             f"List only what {competitor_name} charges its customers for its own products. "
             f"If the page shows no plans, return no tiers. "
             f"Put every other main charge in other_charges, above all interest, transfer, late and penalty "
-            f"fees, even when the page advertises something as free."
+            f"fees, even when the page advertises something as free. "
+            f"Name the product each charge belongs to, from the section it stands in: a transfer fee listed "
+            f"with a credit card says nothing about transfers from an account. When a price has a footnote "
+            f"mark, put what the footnote says in condition, or that the page adds conditions. When tax such as "
+            f"GST is added to a charge, say so in condition."
         )
 
         system_prompt = (

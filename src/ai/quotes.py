@@ -11,7 +11,7 @@ from src.ai.text import decoded
 #: Shorter quotes could be found by chance on any page.
 MIN_QUOTE_LENGTH = 6
 
-_IGNORED = re.compile(r"[\s|*_#`\\>~]+")
+_IGNORED = re.compile(r"[\s|*_#`\\>~:]+")
 _NUMBER = re.compile(
     r"(?<!\d)(?<!\d[.,])(\d[\d,]*(?:\.\d+)?|(?<!\w)\.\d+)\s*(lakhs?|lacs?|crores?|cr\b|k\b|thousand|million|mn\b)?",
     re.IGNORECASE,
@@ -33,7 +33,7 @@ _DASHES = str.maketrans({"–": "-", "—": "-", "−": "-", "’": "'", "‘": 
 
 
 def _bare(text: str) -> str:
-    """Removes what differs between a page and a copy of it: spaces, case and table lines."""
+    """Removes what differs between a page and a copy of it: spaces, case, colons and table lines."""
     return _IGNORED.sub("", unicodedata.normalize("NFKC", decoded(text)).translate(_DASHES)).casefold()
 
 

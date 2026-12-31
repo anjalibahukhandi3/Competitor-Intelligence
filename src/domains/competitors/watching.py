@@ -30,6 +30,13 @@ def default_pages(website: str) -> list[PageToWatch]:
 
 
 def pricing_url(pages: list[PageToWatch], website: str) -> str:
-    """The page to read prices from, whether or not it is being watched."""
-    chosen = next((page["url"] for page in pages if page["kind"] == "pricing"), None)
-    return chosen or f"{website.rstrip('/')}/pricing"
+    """The page to read prices from, whether or not it is being watched.
+
+    The usual address is a guess, so a fees page the user added comes before it.
+    """
+    guess = f"{website.rstrip('/')}/pricing"
+    by_kind = {page["kind"]: page["url"] for page in reversed(pages)}
+    chosen = by_kind.get("pricing")
+    if chosen in (None, guess):
+        chosen = by_kind.get("fees")
+    return chosen or guess
