@@ -1,9 +1,11 @@
 """User repository layer responsible for database interaction."""
 
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.domains.users.models import User
+from src.domains.users.models import User, UserSession
 
 
 class UserRepository:
@@ -42,3 +44,37 @@ class UserRepository:
         user = await self.get_by_email(email)
         return user is not None
 
+    async def get_by_session(self, session_id: str, user_id: str) -> User | None:
+        """Retrieves a user while this sign-in of theirs has not ended."""
+        statement = (
+            select(User)
+            .join(UserSession, UserSession.user_id == User.id)
+            .where(
+                UserSession.id == session_id,
+                User.id == user_id,
+                UserSession.expires_at > func.now(),
+            )
+        )
+        result = await self.db.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def start_session(self, user_id: str, expires_at: datetime) -> str:
+        """Records a sign-in, clears the user's expired ones, and returns its ID."""
+        await self.db.execute(
+            delete(UserSession).where(
+                UserSession.user_id == user_id, UserSession.expires_at <= func.now()
+            )
+        )
+        session = UserSession(user_id=user_id, expires_at=expires_at)
+        self.db.add(session)
+        await self.db.commit()
+        return session.id
+
+    async def end_session(self, session_id: str) -> None:
+        """Signs one device out."""
+        await self.db.execute(delete(UserSession).where(UserSession.id == session_id))
+        await self.db.commit()
+
+    async def end_all_sessions(self, user_id: str) -> None:
+        """Signs every device out. Saved together with the caller's next change."""
+        await self.db.execute(delete(UserSession).where(UserSession.user_id == user_id))

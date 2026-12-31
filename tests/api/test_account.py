@@ -1,14 +1,13 @@
 """Profile, password change and password reset, against the real test database."""
 
 from contextlib import aclosing
-from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from src.core.security import create_access_token, create_password_reset_token
+from src.core.security import create_password_reset_token
 from src.main import app
 from tests.helpers import signed_in_client
 
@@ -54,7 +53,7 @@ async def test_profile_needs_a_sign_in() -> None:
 
 
 async def test_changing_the_password_signs_out_other_devices() -> None:
-    client, user_id = await signed_in_client()
+    client, _ = await signed_in_client()
     async with aclosing(client):
         email = (await client.get("/auth/me")).json()["email"]
 
@@ -63,9 +62,8 @@ async def test_changing_the_password_signs_out_other_devices() -> None:
         )
         assert wrong.status_code == 400
 
-        with patch("src.core.security.datetime") as clock:
-            clock.now.return_value = datetime.now(timezone.utc) - timedelta(minutes=5)
-            other_device = create_access_token(user_id)
+        other = await client.post("/auth/login", json={"email": email, "password": OLD})
+        other_device = other.json()["access_token"]
 
         changed = await client.post(
             "/auth/change-password", json={"current_password": OLD, "new_password": NEW}

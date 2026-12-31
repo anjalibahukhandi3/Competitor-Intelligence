@@ -9,11 +9,13 @@ import { useAuth } from '@/contexts/AuthContext'
 import { COMPANY_LIMIT, EMAIL_PATTERN, NAME_LIMIT, PASSWORD_HINT, PASSWORD_RULES } from '@/utils/constants'
 import Button from '@/components/ui/Button'
 import InputField from '@/components/forms/InputField'
+import ConfirmEmailNotice from '@/components/auth/ConfirmEmailNotice'
 
 export default function RegisterPage() {
   const router = useRouter()
   const { register: authRegister } = useAuth()
   const [isLoading, setIsLoading] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState(null)
 
   const {
     register,
@@ -47,7 +49,9 @@ export default function RegisterPage() {
       
       const result = await authRegister(registerData)
       
-      if (result.success) {
+      if (result.success && result.data.confirm_email) {
+        setUnconfirmed(data.email)
+      } else if (result.success) {
         toast.success('Account created. You can sign in now.')
         router.push('/auth/login')
       } else {
@@ -59,6 +63,8 @@ export default function RegisterPage() {
       setIsLoading(false)
     }
   }
+
+  if (unconfirmed) return <ConfirmEmailNotice email={unconfirmed} />
 
   return (
     <>

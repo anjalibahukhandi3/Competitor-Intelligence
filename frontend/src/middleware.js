@@ -7,6 +7,7 @@ const PUBLIC_PATHS = [
   '/auth/register',
   '/auth/forgot-password',
   '/auth/reset-password',
+  '/auth/verify-email',
   '/terms',
   '/privacy',
 ]
@@ -27,9 +28,8 @@ export function middleware(request) {
     return NextResponse.next()
   }
 
-  // Read the access token written by api.js via js-cookie (client-side cookie)
-  const token = request.cookies.get('access_token')?.value ?? null
-  const isAuthenticated = Boolean(token && token.length > 0)
+  // Set by api.js. It only chooses the page to show; the API checks the sign-in itself.
+  const isAuthenticated = request.cookies.has('signed_in')
 
   // Authenticated user trying to hit a login/register page → send to dashboard
   if (isAuthenticated && AUTH_ONLY_PATHS.includes(pathname)) {

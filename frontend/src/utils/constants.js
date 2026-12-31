@@ -1,5 +1,20 @@
-export const API_BASE_URL =
+const LOCAL_HOSTS = ['localhost', '127.0.0.1']
+
+/**
+ * On a developer's computer the API is asked under the same name as the page.
+ * To a browser, localhost and 127.0.0.1 are two sites, and it would keep the
+ * sign-in cookie from the other one.
+ */
+const withPageHost = (address) => {
+  const url = new URL(address)
+  const pageHost = typeof window === 'undefined' ? null : window.location.hostname
+  if (LOCAL_HOSTS.includes(url.hostname) && LOCAL_HOSTS.includes(pageHost)) url.hostname = pageHost
+  return url.href.replace(/\/$/, '')
+}
+
+export const API_BASE_URL = withPageHost(
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000'
+)
 
 export const APP_NAME =
   process.env.NEXT_PUBLIC_APP_NAME || 'Competitor Intelligence'
@@ -60,9 +75,12 @@ export const CHECK_INTERVALS = [
 
 export const IMPACT_LEVELS = ['High', 'Medium', 'Low']
 
-// localStorage / cookie keys. The backend has no refresh token.
+// localStorage / cookie keys
 export const STORAGE_KEYS = {
-  ACCESS_TOKEN: 'access_token',
+  // Only says that someone is signed in. The sign-in itself is a cookie that scripts cannot read.
+  SIGNED_IN: 'signed_in',
+  // Held the sign-in in older versions; removed when found.
+  OLD_TOKEN: 'access_token',
   THEME: 'theme',
 }
 

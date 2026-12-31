@@ -3,26 +3,42 @@
 from __future__ import annotations
 
 import html
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import structlog
 
 from src.config import settings
 from src.core.security import (
+    EMAIL_VERIFICATION_HOURS,
     PASSWORD_RESET_MINUTES,
     create_access_token,
+    create_email_verification_token,
     create_password_reset_token,
     hash_password,
     matches_password_fingerprint,
+    read_email_verification_token,
     read_password_reset_token,
+    spend_password_check_time,
     verify_password,
 )
 from src.core.utils.email import EmailException, send_email
 from src.domains.users.models import User
 from src.domains.users.repositories import UserRepository
 from src.domains.users.schemas import UserCreate, UserLogin, UserProfile
+from src.exceptions import AppException
 
 logger = structlog.get_logger(__name__)
+
+
+class EmailNotVerifiedException(AppException):
+    """Raised at sign-in, after the right password, when the email address is not confirmed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Confirm your email address first, with the link we sent you.",
+            status_code=403,
+            code="email_not_verified",
+        )
 
 
 class UserService:
@@ -50,6 +66,7 @@ class UserService:
         """Authenticates user credentials and returns a JWT access token."""
         user = await self.repository.get_by_email(data.email)
         if not user:
+            spend_password_check_time()
             raise ValueError("Invalid email or password")
 
         if not verify_password(data.password, user.hashed_password):
@@ -58,7 +75,31 @@ class UserService:
         if not user.is_active:
             raise ValueError("User account is inactive")
 
-        return create_access_token(user.id, email=user.email)
+        if settings.email_verification_required and not user.email_verified_at:
+            raise EmailNotVerifiedException()
+
+        return await self._start_session(user)
+
+    async def logout(self, session_id: str) -> None:
+        """Ends one sign-in, so its token stops working at once."""
+        await self.repository.end_session(session_id)
+
+    async def _start_session(self, user: User) -> str:
+        expires_at = datetime.now(timezone.utc) + timedelta(
+            minutes=settings.security.access_token_expire_minutes
+        )
+        session_id = await self.repository.start_session(user.id, expires_at)
+        return create_access_token(user.id, email=user.email, session_id=session_id)
+
+    async def verify_email(self, token: str) -> None:
+        """Confirms an email address with the token from the emailed link."""
+        user_id = read_email_verification_token(token)
+        user = await self.repository.get_by_id(user_id) if user_id else None
+        if user is None or not user.is_active:
+            raise ValueError("This link has expired. Ask for a new one.")
+        if not user.email_verified_at:
+            user.email_verified_at = datetime.now(timezone.utc)
+            await self.repository.update(user)
 
     async def update_profile(self, user: User, data: UserProfile) -> User:
         """Saves the supplied details. An empty value removes the old one."""
@@ -71,9 +112,9 @@ class UserService:
         if not verify_password(current_password, user.hashed_password):
             raise ValueError("Your current password is not correct")
         await self._set_password(user, new_password)
-        return create_access_token(user.id, email=user.email)
+        return await self._start_session(user)
 
-    async def reset_password(self, token: str, new_password: str) -> None:
+    async def reset_password(self, token: str, new_password: str) -> User:
         """Sets a new password with the token from a reset link, which works once."""
         contents = read_password_reset_token(token)
         user = await self.repository.get_by_id(contents[0]) if contents else None
@@ -83,30 +124,58 @@ class UserService:
             or not matches_password_fingerprint(contents[1], user.hashed_password)
         ):
             raise ValueError("This link has expired or was already used. Ask for a new one.")
+        # The link was opened from their mailbox, which confirms the address too.
+        user.email_verified_at = user.email_verified_at or datetime.now(timezone.utc)
         await self._set_password(user, new_password)
+        return user
 
     async def _set_password(self, user: User, password: str) -> None:
         user.hashed_password = hash_password(password)
         user.password_changed_at = datetime.now(timezone.utc)
+        await self.repository.end_all_sessions(user.id)
         await self.repository.update(user)
 
 
 async def send_password_reset_email(email: str, user_id: str, hashed_password: str) -> None:
-    """Emails the reset link. Runs after the response, so a failure is only logged."""
+    """Emails the link for setting a new password."""
     token = create_password_reset_token(user_id, hashed_password)
-    link = f"{settings.app_url.rstrip('/')}/auth/reset-password?token={token}"
-    note = (
-        f"The link works once, for {PASSWORD_RESET_MINUTES} minutes. "
-        "If you did not ask for this, ignore this email; your password stays the same."
+    await _send_link(
+        email,
+        user_id,
+        subject="Reset your password",
+        action="Choose a new password",
+        path=f"/auth/reset-password?token={token}",
+        note=(
+            f"The link works once, for {PASSWORD_RESET_MINUTES} minutes. "
+            "If you did not ask for this, ignore this email; your password stays the same."
+        ),
     )
+
+
+async def send_verification_email(email: str, user_id: str) -> None:
+    """Emails the link that confirms the address of a new account."""
+    await _send_link(
+        email,
+        user_id,
+        subject="Confirm your email address",
+        action="Confirm your email address",
+        path=f"/auth/verify-email?token={create_email_verification_token(user_id)}",
+        note=(
+            f"The link works for {EMAIL_VERIFICATION_HOURS} hours. "
+            "If you did not create an account, ignore this email."
+        ),
+    )
+
+
+async def _send_link(email: str, user_id: str, *, subject: str, action: str, path: str, note: str) -> None:
+    """Emails one link. Runs after the response, so a failure is only logged."""
+    link = f"{settings.app_url.rstrip('/')}{path}"
     try:
         await send_email(
             to_email=email,
-            subject="Reset your password",
-            text=f"Choose a new password here:\n{link}\n\n{note}",
-            html_body=(
-                f'<p><a href="{html.escape(link)}">Choose a new password</a></p><p>{html.escape(note)}</p>'
-            ),
+            subject=subject,
+            text=f"{action} here:\n{link}\n\n{note}",
+            html_body=f'<p><a href="{html.escape(link)}">{action}</a></p><p>{html.escape(note)}</p>',
         )
     except EmailException as exc:
-        logger.error("Password reset email could not be sent", user_id=user_id, error=exc.message)
+        logger.error("Account email could not be sent", subject=subject, user_id=user_id, error=exc.message)

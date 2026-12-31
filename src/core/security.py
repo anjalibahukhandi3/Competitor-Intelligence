@@ -15,6 +15,8 @@ if not hasattr(bcrypt, "__about__"):
 
 PASSWORD_RESET_AUDIENCE = "password-reset"
 PASSWORD_RESET_MINUTES = 30
+EMAIL_VERIFICATION_AUDIENCE = "email-verification"
+EMAIL_VERIFICATION_HOURS = 24
 
 # Passlib Crypt Context configured for bcrypt
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -34,8 +36,13 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
-def create_access_token(subject: str, email: str | None = None) -> str:
-    """Generates a signed JWT access token containing subject ('sub') and expiration ('exp') claims."""
+def spend_password_check_time() -> None:
+    """Takes as long as checking a password, so an unknown email address cannot be told by the wait."""
+    pwd_context.dummy_verify()
+
+
+def create_access_token(subject: str, email: str | None = None, session_id: str | None = None) -> str:
+    """Creates the signed token of one sign-in. Without a session ID the API does not accept it."""
     now = datetime.now(timezone.utc)
     expire = now + timedelta(
         minutes=settings.security.access_token_expire_minutes
@@ -47,6 +54,8 @@ def create_access_token(subject: str, email: str | None = None) -> str:
     }
     if email:
         payload["email"] = email
+    if session_id:
+        payload["sid"] = session_id
     return jwt.encode(
         payload,
         settings.security.secret_key,
@@ -64,6 +73,40 @@ def decode_access_token(token: str) -> dict:
         settings.security.secret_key,
         algorithms=[settings.security.algorithm],
     )
+
+
+def _read_link_token(token: str, audience: str) -> dict | None:
+    """Returns the contents of the token from an emailed link, or None when it is invalid or expired."""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.security.secret_key,
+            algorithms=[settings.security.algorithm],
+            audience=audience,
+        )
+    except JWTError:
+        return None
+    # The library accepts tokens without an audience, such as access tokens.
+    return payload if payload.get("aud") == audience else None
+
+
+def create_email_verification_token(user_id: str) -> str:
+    """Creates the token for the link that confirms an email address."""
+    return jwt.encode(
+        {
+            "sub": user_id,
+            "aud": EMAIL_VERIFICATION_AUDIENCE,
+            "exp": datetime.now(timezone.utc) + timedelta(hours=EMAIL_VERIFICATION_HOURS),
+        },
+        settings.security.secret_key,
+        algorithm=settings.security.algorithm,
+    )
+
+
+def read_email_verification_token(token: str) -> str | None:
+    """Returns the user ID, or None for an invalid or expired token."""
+    payload = _read_link_token(token, EMAIL_VERIFICATION_AUDIENCE)
+    return payload["sub"] if payload else None
 
 
 def _password_fingerprint(hashed_password: str) -> str:
@@ -91,19 +134,8 @@ def create_password_reset_token(user_id: str, hashed_password: str) -> str:
 
 def read_password_reset_token(token: str) -> tuple[str, str] | None:
     """Returns the user ID and password fingerprint, or None for an invalid or expired token."""
-    try:
-        payload = jwt.decode(
-            token,
-            settings.security.secret_key,
-            algorithms=[settings.security.algorithm],
-            audience=PASSWORD_RESET_AUDIENCE,
-        )
-    except JWTError:
-        return None
-    # The library accepts tokens without an audience, such as access tokens.
-    if payload.get("aud") != PASSWORD_RESET_AUDIENCE:
-        return None
-    return payload["sub"], payload["password"]
+    payload = _read_link_token(token, PASSWORD_RESET_AUDIENCE)
+    return (payload["sub"], payload["password"]) if payload else None
 
 
 def matches_password_fingerprint(fingerprint: str, hashed_password: str) -> bool:

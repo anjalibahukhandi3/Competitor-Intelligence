@@ -9,11 +9,13 @@ import { useAuth } from '@/contexts/AuthContext'
 import { EMAIL_PATTERN } from '@/utils/constants'
 import Button from '@/components/ui/Button'
 import InputField from '@/components/forms/InputField'
+import ConfirmEmailNotice from '@/components/auth/ConfirmEmailNotice'
 
 export default function LoginPage() {
   const router = useRouter()
   const { login } = useAuth()
   const [isLoading, setIsLoading] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState(null)
 
   const {
     register,
@@ -31,6 +33,8 @@ export default function LoginPage() {
 
       if (result.success) {
         router.push('/dashboard')
+      } else if (result.code === 'email_not_verified') {
+        setUnconfirmed(data.email)
       } else {
         toast.error(result.error || 'Login failed')
       }
@@ -39,6 +43,10 @@ export default function LoginPage() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  if (unconfirmed) {
+    return <ConfirmEmailNotice email={unconfirmed} onBack={() => setUnconfirmed(null)} />
   }
 
   return (

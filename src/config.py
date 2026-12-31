@@ -76,6 +76,11 @@ class Settings(BaseAppSettings):
         default="http://localhost:3000,http://127.0.0.1:3000",
         alias="CORS_ALLOWED_ORIGINS",
     )
+    require_email_verification: bool | None = Field(
+        default=None,
+        alias="REQUIRE_EMAIL_VERIFICATION",
+        description="Whether new users must confirm their email address; on by default outside development",
+    )
     
     # Subgroup configurations instantiated on demand
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
@@ -87,6 +92,17 @@ class Settings(BaseAppSettings):
     @property
     def is_development(self) -> bool:
         return self.env.lower() in DEVELOPMENT_ENVS
+
+    @property
+    def email_verification_required(self) -> bool:
+        if self.require_email_verification is None:
+            return not self.is_development
+        return self.require_email_verification
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Addresses of the websites that may call the API from a browser."""
+        return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
 
     @model_validator(mode="after")
     def validate_deployment_secrets(self):
@@ -117,7 +133,7 @@ class Settings(BaseAppSettings):
             if self.security.access_token_expire_minutes <= 0:
                 raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be positive")
 
-            origins = [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
+            origins = self.allowed_origins
             if not origins or "*" in origins:
                 raise ValueError("CORS_ALLOWED_ORIGINS must list explicit production origins")
             for origin in origins:

@@ -40,4 +40,6 @@ async def test_user_login_returns_token_for_valid_credentials() -> None:
         result = await service.login(UserLogin(email="user@example.com", password="password123"))
 
     assert result == "jwt-token"
-    token.assert_called_once_with("user-1", email="user@example.com")
+    token.assert_called_once_with(
+        "user-1", email="user@example.com", session_id=repository.start_session.return_value
+    )

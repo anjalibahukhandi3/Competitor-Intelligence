@@ -111,7 +111,7 @@ def create_task_engine() -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]
 # The ImportError guard is needed: when a models module is imported first, it is only
 # partially loaded at this point and the import below fails harmlessly.
 try:
-    from src.domains.users.models import User
+    from src.domains.users.models import User, UserSession  # noqa: F401
     from src.domains.competitors.models import Competitor
     from src.domains.reports.models import Report
     from src.domains.snapshots.models import CompetitorSnapshot, ChangeEvent  # noqa: F401

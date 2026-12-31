@@ -2,7 +2,7 @@ import axios from 'axios'
 import Cookies from 'js-cookie'
 import toast from 'react-hot-toast'
 import { API_BASE_URL, STORAGE_KEYS } from '@/utils/constants'
-import { getErrorMessage, isTokenExpired } from '@/utils/helpers'
+import { getErrorMessage } from '@/utils/helpers'
 
 // ─────────────────────────────────────────────
 // Axios Instance
@@ -10,51 +10,33 @@ import { getErrorMessage, isTokenExpired } from '@/utils/helpers'
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  // Sends the sign-in cookie, which only the browser can read
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 })
 
 // ─────────────────────────────────────────────
-// Token Helpers  (access token only — backend has no refresh endpoint)
+// Signed in or not. The API decides; this only spares a visitor who is not
+// signed in a request that must fail, and tells the middleware where to send them.
 // ─────────────────────────────────────────────
 
-export const getAccessToken = () => {
-  if (typeof window === 'undefined') return null
-  return (
-    localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) ||
-    Cookies.get(STORAGE_KEYS.ACCESS_TOKEN) ||
-    null
-  )
+export const isSignedIn = () => Boolean(Cookies.get(STORAGE_KEYS.SIGNED_IN))
+
+const markSignedIn = ({ expires_in }) =>
+  Cookies.set(STORAGE_KEYS.SIGNED_IN, '1', {
+    expires: new Date(Date.now() + expires_in * 1000),
+    sameSite: 'lax',
+  })
+
+export const markSignedOut = () => Cookies.remove(STORAGE_KEYS.SIGNED_IN)
+
+/** Older versions kept the sign-in where any script on the page could read it. */
+export const removeOldToken = () => {
+  localStorage.removeItem(STORAGE_KEYS.OLD_TOKEN)
+  Cookies.remove(STORAGE_KEYS.OLD_TOKEN)
 }
-
-const setAccessToken = (token) => {
-  if (typeof window === 'undefined') return
-  localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, token)
-  // Also write to cookie so middleware can read it server-side
-  Cookies.set(STORAGE_KEYS.ACCESS_TOKEN, token, { expires: 1 })
-}
-
-export const clearTokens = () => {
-  if (typeof window === 'undefined') return
-  localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
-  Cookies.remove(STORAGE_KEYS.ACCESS_TOKEN)
-}
-
-// ─────────────────────────────────────────────
-// Request Interceptor — attach Bearer token
-// ─────────────────────────────────────────────
-
-api.interceptors.request.use(
-  (config) => {
-    const token = getAccessToken()
-    if (token && !isTokenExpired(token)) {
-      config.headers.Authorization = `Bearer ${token}`
-    }
-    return config
-  },
-  (error) => Promise.reject(error)
-)
 
 // ─────────────────────────────────────────────
 // Response Interceptor — handle 401 globally
@@ -64,7 +46,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      clearTokens()
+      markSignedOut()
       if (typeof window !== 'undefined') {
         window.location.href = '/auth/login'
       }
@@ -85,23 +67,18 @@ api.interceptors.response.use(
 // ─────────────────────────────────────────────
 
 export const authApi = {
-  /**
-   * POST /auth/login
-   * Backend returns: { access_token, token_type }
-   * No user object, no refresh token.
-   */
+  /** The API sets the sign-in cookie. The token in its answer is for scripts and is not kept. */
   login: async (credentials) => {
     const response = await api.post('/auth/login', credentials, {
       skipErrorToast: true,
     })
-    const { access_token } = response.data
-    setAccessToken(access_token)
-    return response.data
+    markSignedIn(response.data)
   },
 
   /**
    * POST /auth/register
-   * Backend returns: UserResponse { id, email, is_active, created_at }
+   * Backend returns: { id, email, ..., confirm_email }. With confirm_email, a link was
+   * emailed that has to be opened before the first sign-in.
    * userData: { email, password, first_name, last_name, company }
    */
   register: async (userData) => {
@@ -116,25 +93,28 @@ export const authApi = {
   updateProfile: (data) => api.patch('/auth/me', data),
 
   // These forms show their own errors.
-  /** Signs out every other device, so this one goes on with the new token. */
+  /** Signs out every other device. This one goes on with a new cookie. */
   changePassword: async (current_password, new_password) => {
     const response = await api.post(
       '/auth/change-password',
       { current_password, new_password },
       { skipErrorToast: true }
     )
-    setAccessToken(response.data.access_token)
+    markSignedIn(response.data)
   },
   requestPasswordReset: (email) =>
     api.post('/auth/forgot-password', { email }, { skipErrorToast: true }),
   resetPassword: (token, new_password) =>
     api.post('/auth/reset-password', { token, new_password }, { skipErrorToast: true }),
 
-  logout: () => {
-    clearTokens()
-    if (typeof window !== 'undefined') {
-      window.location.href = '/auth/login'
-    }
+  verifyEmail: (token) => api.post('/auth/verify-email', { token }, { skipErrorToast: true }),
+  resendVerification: (email) =>
+    api.post('/auth/resend-verification', { email }, { skipErrorToast: true }),
+
+  /** Ends the sign-in on the server too. */
+  logout: async () => {
+    await api.post('/auth/logout', null, { skipErrorToast: true })
+    markSignedOut()
   },
 }
 

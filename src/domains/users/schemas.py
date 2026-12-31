@@ -57,6 +57,18 @@ class PasswordReset(BaseModel):
     _password_length = field_validator("new_password")(_fits_bcrypt_limit)
 
 
+class VerificationRequest(BaseModel):
+    """Someone asking for a new link to confirm their email address."""
+
+    email: EmailStr
+
+
+class EmailVerification(BaseModel):
+    """The token from the emailed link."""
+
+    token: str
+
+
 class MessageResponse(BaseModel):
     """A plain confirmation to show to the user."""
 
@@ -83,8 +95,15 @@ class UserResponse(UserProfile):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RegistrationResponse(UserResponse):
+    """The new account, and what is left to do before the first sign-in."""
+
+    confirm_email: bool = Field(description="True when a link was emailed that must be opened first")
+
+
 class TokenResponse(BaseModel):
-    """Schema for JWT access token responses."""
+    """The token for scripts. Browsers use the cookie that comes with it instead."""
 
     access_token: str
     token_type: str = "bearer"
+    expires_in: int = Field(description="Seconds until the sign-in ends")

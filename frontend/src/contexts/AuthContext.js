@@ -1,70 +1,48 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, useCallback } from 'react'
-import { authApi, clearTokens, getAccessToken } from '@/services/api'
-import { getErrorMessage, isTokenExpired, parseJWT } from '@/utils/helpers'
+import { createContext, useContext, useEffect, useState } from 'react'
+import toast from 'react-hot-toast'
+import { authApi, isSignedIn, removeOldToken } from '@/services/api'
+import { getErrorMessage } from '@/utils/helpers'
 
 const AuthContext = createContext({})
 
 export function AuthProvider({ children }) {
-  // isAuthenticated is the source of truth — not a user object.
-  // The backend login endpoint returns only { access_token, token_type }.
-  // There is no /me endpoint and no user object in the login response.
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [loading, setLoading] = useState(true)
+  // The signed-in person, or null until the API has answered
+  const [user, setUser] = useState(null)
 
-  // Derive a lightweight display object from the JWT payload so the UI
-  // has *something* to show without needing a separate /me API call.
-  const [tokenPayload, setTokenPayload] = useState(null)
-
-  const hydrateFromToken = useCallback((token) => {
-    if (!token) {
-      setIsAuthenticated(false)
-      setTokenPayload(null)
-      return
-    }
-    const payload = parseJWT(token) // returns null on any error
-    setIsAuthenticated(true)
-    setTokenPayload(payload) // { sub: user ID, email, exp, ... }
+  useEffect(() => {
+    removeOldToken()
+    setIsAuthenticated(isSignedIn())
+    setLoading(false)
   }, [])
 
-  // ── On mount: read token from localStorage / cookie ──────────────────────
   useEffect(() => {
-    try {
-      const token = getAccessToken()
-      if (token && !isTokenExpired(token)) {
-        hydrateFromToken(token)
-      } else {
-        // Token missing or expired — clear stale data and stay logged out
-        clearTokens()
-        setIsAuthenticated(false)
-        setTokenPayload(null)
-      }
-    } catch (err) {
-      console.error('Auth init error:', err)
-      setIsAuthenticated(false)
-      setTokenPayload(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [hydrateFromToken])
+    if (!isAuthenticated) return
+    // An ended sign-in leads to the sign-in page, as with every request.
+    authApi
+      .getProfile()
+      .then(({ data }) => setUser(data))
+      .catch(() => {})
+  }, [isAuthenticated])
 
-  // ── login ─────────────────────────────────────────────────────────────────
+  /** `code` tells a wrong password apart from an address that is not confirmed yet. */
   const login = async (credentials) => {
     try {
-      // authApi.login stores the token and returns { access_token, token_type }
-      const data = await authApi.login(credentials)
-      hydrateFromToken(data.access_token)
+      await authApi.login(credentials)
+      setIsAuthenticated(true)
       return { success: true }
     } catch (error) {
       return {
         success: false,
         error: getErrorMessage(error, 'Login failed'),
+        code: error.response?.data?.code,
       }
     }
   }
 
-  // ── register ──────────────────────────────────────────────────────────────
   const register = async (userData) => {
     try {
       const data = await authApi.register(userData)
@@ -77,38 +55,18 @@ export function AuthProvider({ children }) {
     }
   }
 
-  // ── logout ────────────────────────────────────────────────────────────────
-  const logout = () => {
-    clearTokens()
-    setIsAuthenticated(false)
-    setTokenPayload(null)
-    if (typeof window !== 'undefined') {
+  const logout = async () => {
+    try {
+      await authApi.logout()
       window.location.href = '/auth/login'
+    } catch {
+      // Saying "signed out" would be wrong: the sign-in still works.
+      toast.error('You could not be signed out. Check your connection and try again.')
     }
   }
 
-  // ── Expose a safe "user" shape so existing JSX like user?.email still works.
-  // The backend includes an email claim for display; `sub` is the user ID.
-  const user = isAuthenticated && tokenPayload
-    ? {
-        email: tokenPayload.email ?? null,
-        // first_name / last_name are not in the token — keep as null
-        first_name: null,
-        last_name: null,
-      }
-    : null
-
-  const value = {
-    user,           // safe object or null — never crashes on .email etc.
-    isAuthenticated,
-    loading,
-    login,
-    register,
-    logout,
-  }
-
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext.Provider value={{ user, isAuthenticated, loading, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   )

@@ -11,8 +11,7 @@ import LoadingSpinner from '@/components/ui/LoadingSpinner'
  * requireAuth=true  → redirect to /auth/login  if NOT authenticated
  * requireAuth=false → redirect to /dashboard   if IS  authenticated
  *
- * Uses isAuthenticated (token-based) — NOT the user object, which may be null
- * even when the backend session is valid.
+ * Uses isAuthenticated, not the user object, which is null until the API has answered.
  */
 export default function ProtectedRoute({ children, requireAuth = true }) {
   const { isAuthenticated, loading } = useAuth()

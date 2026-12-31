@@ -5,7 +5,7 @@ User domain — SQLAlchemy 2.0 declarative model.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.database import Base
@@ -102,7 +102,27 @@ class User(Base):
         nullable=True,
         comment="Last password change; older access tokens are rejected",
     )
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="When the owner opened the emailed link; accounts from before that existed have the upgrade time",
+    )
 
     def __repr__(self) -> str:
         return f"<User id={self.id!r} email={self.email!r} active={self.is_active}>"
 
+
+
+class UserSession(Base):
+    """One sign-in on one device. Deleting the row signs that device out."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
