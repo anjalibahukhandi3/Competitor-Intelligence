@@ -1,6 +1,7 @@
 name: Quality checks
 
 on:
+  workflow_call:
   push:
     branches: [main, develop]
   pull_request:
