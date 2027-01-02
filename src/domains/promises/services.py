@@ -182,7 +182,7 @@ class PromiseService:
         elif not check or not check.app_store_url:
             raise AppException("Add the app's App Store address first.", 409, code="NO_APP_STORE_LINK")
 
-        await start_job(self.promise_repo, check_promises_task, competitor_id)
+        await start_job(self.promise_repo, check_promises_task, competitor_id, user_id)
 
 
 class PromiseChecker:

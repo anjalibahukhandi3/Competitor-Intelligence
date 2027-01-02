@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import structlog
 
+from src.core.usage import spend_allowance
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.reports.repositories import ReportRepository
 from src.domains.snapshots.repositories import ChangeEventRepository, SnapshotRepository
@@ -123,6 +124,7 @@ class MonitoringService:
             competitors = await self.competitor_repo.get_active_by_user(user_id)
             competitor_ids = [c.id for c in competitors]
         else:
+            competitor_ids = list(dict.fromkeys(competitor_ids))
             owned = {c.id for c in await self.competitor_repo.get_by_user(user_id)}
             if any(competitor_id not in owned for competitor_id in competitor_ids):
                 raise ValueError("Competitor not found")
@@ -138,6 +140,7 @@ class MonitoringService:
         from src.jobs.queue import enqueue, ensure_queue_available  # noqa: PLC0415
         from src.jobs.monitoring import run_competitor_monitoring_task  # noqa: PLC0415
         await ensure_queue_available()
+        await spend_allowance("website checks", user_id, len(competitor_ids))
         for cid in competitor_ids:
             await enqueue(run_competitor_monitoring_task, cid)
 

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from src.ai.clients.gemini import GeminiClient
 from src.ai.exceptions import AIConfigurationException, GeminiException
+from src.core.usage import spend_allowance
 from src.domains.alerts.services import describe_move
 from src.domains.ask.schemas import AskRequest, AskResponse, AskSource, GroundedAnswer
 from src.domains.comparison.services import report_findings
@@ -64,6 +65,7 @@ class AskService:
                 answer="There is nothing saved yet. Check a competitor for changes or generate a report first.",
                 sources=[],
             )
+        await spend_allowance("questions", user_id)
         zone = timezone(timedelta(minutes=request.utc_offset_minutes))
         try:
             result = await self.gemini.generate_structured(

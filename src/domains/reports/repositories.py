@@ -69,6 +69,13 @@ class ReportRepository:
         result = await self.db.execute(statement)
         return list(result.scalars().all())
 
+    async def get_pdf_paths(self, competitor_ids: list[str]) -> list[str]:
+        """Returns the files of all reports about these competitors."""
+        statement = select(Report.pdf_path).where(
+            Report.competitor_id.in_(competitor_ids), Report.pdf_path.is_not(None)
+        )
+        return list((await self.db.execute(statement)).scalars())
+
     async def get_latest_completed_by_user(self, user_id: str) -> dict[str, Report]:
         """Returns each competitor's newest finished report, by competitor ID."""
         statement = (

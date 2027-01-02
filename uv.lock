@@ -476,7 +476,7 @@ requires-dist = [
     { name = "redis", specifier = ">=5.0.4" },
     { name = "reportlab", specifier = ">=5.0.1" },
     { name = "resend", specifier = ">=2.4.0" },
-    { name = "sentry-sdk", specifier = ">=2.20.0" },
+    { name = "sentry-sdk", specifier = ">=3.1.0,<4" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30" },
     { name = "structlog", specifier = ">=24.2.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30.0" },

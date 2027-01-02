@@ -156,7 +156,23 @@ docker compose --env-file .env.production -f docker/docker-compose.production.ym
 docker compose --env-file .env.production -f docker/docker-compose.production.yml up -d
 ```
 
-The production template keeps PostgreSQL and Redis private and binds the frontend and API to loopback. Put a TLS-terminating reverse proxy in front of them, route the frontend host to port 3000 and the API host to port 8000, and set `PUBLIC_API_BASE_URL` and `CORS_ALLOWED_ORIGINS` to those HTTPS origins. Both hosts must belong to the same domain, such as `app.example.com` and `api.example.com`, or browsers will not send the sign-in cookie. The proxy must send `X-Forwarded-For`, because sign-in limits count per visitor. If it reaches the API from outside Docker's usual networks, add its address to `FORWARDED_ALLOW_IPS` in the compose file. Report PDFs use a shared persistent volume between the API and worker. Back up PostgreSQL and that report volume before upgrades.
+The production template keeps PostgreSQL and Redis private and binds the frontend and API to loopback. Put a TLS-terminating reverse proxy in front of them, route the frontend host to port 3000 and the API host to port 8000, and set `PUBLIC_API_BASE_URL` and `CORS_ALLOWED_ORIGINS` to those HTTPS origins. Both hosts must belong to the same domain, such as `app.example.com` and `api.example.com`, or browsers will not send the sign-in cookie. The proxy must send `X-Forwarded-For`, because sign-in limits count per visitor. If it reaches the API from outside Docker's usual networks, add its address to `FORWARDED_ALLOW_IPS` in the compose file. Report PDFs use a shared persistent volume between the API and worker. 
+
+### Limits, errors and backups
+
+- **Limits.** Each account can track 10 companies and start 10 reports, 40 website checks, 20 fee or promise checks and 50 questions a day. All accounts together can start 100 reports a day. Scheduled checks and the Monday reports come on top, so also set a spending limit at each provider. Change the numbers in `.env.production`, or set `WEEKLY_REPORTS=false`.
+- **Errors.** Set `SENTRY_DSN` to get an email when something fails in the API or the worker. Let an uptime monitor open the API's `/` address too: it answers 503 when the database or Redis is down.
+- **Email.** The API does not start in production until `RESEND_API_KEY` and `SENDER_EMAIL` are set, because new users could never sign in. For a private trial, `REQUIRE_EMAIL_VERIFICATION=false` goes without.
+- **Backups.** The `backup` container saves the database, reports and pictures once a day to `BACKUP_DIR` and keeps them for 14 days. Copy that folder to another machine as well. `docker compose ps` shows the container as unhealthy when the newest backup is older than 26 hours.
+
+Use the same `docker compose --env-file .env.production -f docker/docker-compose.production.yml` as above for these. Make a backup before every upgrade, and try a restore before the first customer:
+
+```powershell
+docker compose ... exec backup sh /scripts/backup.sh once
+docker compose ... stop web worker beat
+docker compose ... exec backup sh /scripts/restore.sh 2027-01-02T03-00-00Z
+docker compose ... up -d
+```
 
 **This repository is not yet cleared for real users or sensitive production data.** Sign-in uses the design below, which still needs an independent security review. A production deployment also needs a verified TLS proxy, provider credentials, backups, and monitoring configured for its host.
 

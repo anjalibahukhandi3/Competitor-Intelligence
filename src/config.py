@@ -3,6 +3,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.core.provider_policy import is_api_key_configured, is_sender_configured
+
 #: ENV values treated as local development; anything else gets production rules.
 DEVELOPMENT_ENVS = frozenset({"development", "dev", "local"})
 
@@ -61,6 +63,31 @@ class ExternalApiSettings(BaseAppSettings):
     whatsapp_template_language: str = Field(default="en", alias="WHATSAPP_TEMPLATE_LANGUAGE")
     whatsapp_api_version: str = Field(default="v23.0", alias="WHATSAPP_API_VERSION")
 
+class ErrorAlertSettings(BaseAppSettings):
+    """Where errors are reported, so that someone hears about them."""
+    sentry_dsn: str | None = Field(default=None, alias="SENTRY_DSN")
+
+
+class UsageSettings(BaseAppSettings):
+    """What one account may use, to keep the bills of outside services in check. 0 means no limit."""
+    max_competitors: int = Field(default=10, ge=0, alias="MAX_COMPETITORS_PER_USER")
+    reports_per_day: int = Field(default=10, ge=0, alias="REPORTS_PER_DAY")
+    reports_per_day_total: int = Field(
+        default=100,
+        ge=0,
+        alias="REPORTS_PER_DAY_TOTAL",
+        description="Reports that all accounts together may start by hand in a day",
+    )
+    website_checks_per_day: int = Field(default=40, ge=0, alias="WEBSITE_CHECKS_PER_DAY")
+    evidence_checks_per_day: int = Field(default=20, ge=0, alias="EVIDENCE_CHECKS_PER_DAY")
+    questions_per_day: int = Field(default=50, ge=0, alias="QUESTIONS_PER_DAY")
+    test_alerts_per_day: int = Field(default=20, ge=0, alias="TEST_ALERTS_PER_DAY")
+    weekly_reports: bool = Field(
+        default=True,
+        alias="WEEKLY_REPORTS",
+        description="Make a report for every active competitor each Monday",
+    )
+
 class Settings(BaseAppSettings):
     """Master Application Settings combining child subgroups."""
     project_name: str = Field(default="Competitor Intelligence AI Agent", alias="PROJECT_NAME")
@@ -88,6 +115,8 @@ class Settings(BaseAppSettings):
     redis: RedisSettings = Field(default_factory=RedisSettings)
     ai: AISettings = Field(default_factory=AISettings)
     external: ExternalApiSettings = Field(default_factory=ExternalApiSettings)
+    error_alerts: ErrorAlertSettings = Field(default_factory=ErrorAlertSettings)
+    usage: UsageSettings = Field(default_factory=UsageSettings)
 
     @property
     def is_development(self) -> bool:
@@ -98,6 +127,16 @@ class Settings(BaseAppSettings):
         if self.require_email_verification is None:
             return not self.is_development
         return self.require_email_verification
+
+    @property
+    def missing_service_keys(self) -> list[str]:
+        """Names of the keys without which checks and reports cannot work."""
+        keys = {
+            "GEMINI_API_KEY": self.ai.gemini_api_key,
+            "FIRECRAWL_API_KEY": self.external.firecrawl_api_key,
+            "TAVILY_API_KEY": self.external.tavily_api_key,
+        }
+        return [name for name, key in keys.items() if not is_api_key_configured(key)]
 
     @property
     def allowed_origins(self) -> list[str]:
@@ -140,6 +179,16 @@ class Settings(BaseAppSettings):
                 parsed = urlsplit(origin)
                 if parsed.scheme != "https" or not parsed.netloc or parsed.path not in {"", "/"}:
                     raise ValueError("Production CORS origins must be HTTPS origins without paths")
+
+            if self.email_verification_required and not (
+                is_api_key_configured(self.external.resend_api_key)
+                and is_sender_configured(self.external.sender_email)
+            ):
+                # Otherwise sign-up seems to work, but nobody can ever sign in.
+                raise ValueError(
+                    "New users confirm their address by email, so set RESEND_API_KEY and SENDER_EMAIL, "
+                    "or set REQUIRE_EMAIL_VERIFICATION=false for a private trial"
+                )
         return self
 
 settings = Settings()

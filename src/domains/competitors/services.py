@@ -2,6 +2,8 @@
 
 import asyncio
 
+from src.config import settings
+from src.core.usage import UsageLimitException
 from src.domains.competitors.models import Competitor
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.competitors.schemas import (
@@ -11,7 +13,8 @@ from src.domains.competitors.schemas import (
     CompetitorUpdate,
 )
 from src.domains.competitors.watching import default_pages
-from src.domains.snapshots.pictures import delete_pictures
+from src.domains.competitors.files import delete_competitor_files
+from src.domains.reports.repositories import ReportRepository
 
 #: Fields that null empties. For the others it means "leave as it is".
 CLEARABLE_FIELDS = frozenset({"industry", "country", "description", "watched_pages"})
@@ -29,6 +32,11 @@ class CompetitorService:
         """Registers a new competitor profile for a user after duplicate validation."""
         if await self.repository.exists_for_user(user_id, data.company_name):
             raise ValueError("Competitor already exists")
+        limit = settings.usage.max_competitors
+        if limit and await self.repository.count_before_adding(user_id) >= limit:
+            raise UsageLimitException(
+                f"You can track up to {limit} companies. Delete one to add another."
+            )
 
         competitor = Competitor(
             user_id=user_id,
@@ -114,6 +122,7 @@ class CompetitorService:
     async def delete_competitor(self, competitor_id: str, user_id: str) -> bool:
         """Deletes a competitor profile after verifying ownership."""
         competitor = await self.get_competitor(competitor_id, user_id)
+        pdf_paths = await ReportRepository(self.repository.db).get_pdf_paths([competitor_id])
         await self.repository.delete(competitor)
-        await asyncio.to_thread(delete_pictures, competitor_id)
+        await asyncio.to_thread(delete_competitor_files, [competitor_id], pdf_paths)
         return True

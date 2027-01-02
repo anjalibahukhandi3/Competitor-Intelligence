@@ -8,6 +8,7 @@ import structlog
 
 from src.api.router import api_router
 from src.config import settings
+from src.core.error_alerts import start_error_alerts
 from src.database import verify_db_connection, engine
 from src.exceptions import (
     AppException,
@@ -20,6 +21,7 @@ from src.redis import redis_manager
 
 # Setup Logging config
 setup_logging(env=settings.env)
+start_error_alerts()
 logger = structlog.get_logger(__name__)
 
 @asynccontextmanager
@@ -27,6 +29,9 @@ async def lifespan(app: FastAPI):
     """Handles startup and shutdown lifespan events for DB and Redis connections."""
     logger.info("Initializing Competitor Intelligence application...")
     
+    if missing := settings.missing_service_keys:
+        logger.warning("Checks and reports cannot work without these keys", missing=missing)
+
     # 1. Verify PostgreSQL Database connectivity
     try:
         await verify_db_connection()

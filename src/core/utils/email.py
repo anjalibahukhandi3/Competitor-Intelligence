@@ -15,7 +15,11 @@ import resend
 import structlog
 
 from src.config import settings
-from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
+from src.core.provider_policy import (
+    RETRYABLE_STATUS_CODES,
+    is_api_key_configured,
+    is_sender_configured,
+)
 from src.exceptions import AppException
 
 logger = structlog.get_logger(__name__)
@@ -42,13 +46,9 @@ class EmailDeliveryException(EmailException):
     pass
 
 
-def _is_sender_configured(sender: str | None) -> bool:
-    return bool(sender) and not sender.endswith("@yourdomain.com")
-
-
 def is_email_configured() -> bool:
     """True when both the Resend key and the sender address are set."""
-    return is_api_key_configured(settings.external.resend_api_key) and _is_sender_configured(
+    return is_api_key_configured(settings.external.resend_api_key) and is_sender_configured(
         settings.external.sender_email
     )
 
@@ -82,7 +82,7 @@ async def send_email(
         log.warning("Resend API key is missing or default placeholder")
         raise EmailConfigurationException("Resend API key is not configured.")
 
-    if not _is_sender_configured(sender):
+    if not is_sender_configured(sender):
         log.warning("Resend sender email is missing or a default placeholder domain")
         raise EmailConfigurationException(
             "SENDER_EMAIL is not configured with a verified sending domain."

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.dependencies import get_current_user
+from src.core.usage import spend_allowance
 from src.database import get_db
 from src.domains.alerts.repositories import AlertRepository
 from src.domains.alerts.schemas import AlertSettingsResponse, AlertSettingsUpdate, AlertTestRequest
@@ -39,5 +40,6 @@ async def send_test_alert(
     current_user: User = Depends(get_current_user),
 ) -> dict:
     """Sends a sample message through one channel and reports a failure as a 400."""
+    await spend_allowance("test alerts", current_user.id)
     await AlertService(AlertRepository(db)).send_test(current_user, data.channel)
     return {"message": "Test message sent"}

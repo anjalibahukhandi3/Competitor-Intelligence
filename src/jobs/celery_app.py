@@ -38,7 +38,23 @@ Design decisions
 from celery import Celery
 from celery.schedules import crontab
 
+from celery.signals import celeryd_init, setup_logging as logging_setup
+
 from src.config import settings
+from src.core.error_alerts import start_error_alerts
+from src.logging_config import setup_logging
+
+
+@logging_setup.connect
+def _use_app_logging(**_) -> None:
+    """Writes the worker's log like the API's, as JSON in production."""
+    setup_logging(env=settings.env)
+
+
+@celeryd_init.connect
+def _report_worker_errors(**_) -> None:
+    start_error_alerts()
+
 
 celery_app = Celery(
     "competitor_intelligence",       # Application name — appears in worker logs

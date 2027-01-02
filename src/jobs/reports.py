@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.ai.exceptions import GeminiQuotaException
 from src.ai.orchestrator import IntelligenceOrchestrator
 from src.ai.schemas import PricingAgentOutput
+from src.config import settings
 from src.core.pdf.generator import PDFReportGenerator
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.prices.models import PriceReading
@@ -267,6 +268,9 @@ def trigger_weekly_report_emails() -> None:
     Each competitor's owner automatically receives the PDF report by email
     once their report finishes, with no manual trigger required.
     """
+    if not settings.usage.weekly_reports:
+        logger.info("Weekly reports are switched off")
+        return
     logger.info("Weekly report email delivery triggered — loading active competitors")
     asyncio.run(_enqueue_weekly_reports_for_all_active_competitors())
 

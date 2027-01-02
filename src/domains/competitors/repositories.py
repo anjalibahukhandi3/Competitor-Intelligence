@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domains.competitors.models import Competitor
+from src.domains.users.models import User
 
 
 class CompetitorRepository:
@@ -60,6 +61,11 @@ class CompetitorRepository:
         )
         result = await self.db.execute(statement)
         return result.scalar() or 0
+
+    async def count_before_adding(self, user_id: str) -> int:
+        """Counts a user's competitors and keeps others from being added until the next commit."""
+        await self.db.execute(select(User.id).where(User.id == user_id).with_for_update())
+        return await self.count_by_user(user_id)
 
     async def update(self, competitor: Competitor) -> Competitor:
         """Commits changes to an existing competitor model and refreshes state."""

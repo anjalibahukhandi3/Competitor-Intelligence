@@ -22,6 +22,7 @@ async def test_trigger_report_success():
     # Mock report creation
     created_report = Report(id="report_456", competitor_id="comp_789", status=REPORT_STATUS_PENDING, created_at=datetime.now(timezone.utc))
     report_repo.create = AsyncMock(return_value=created_report)
+    report_repo.get_by_competitor = AsyncMock(return_value=[])
 
     service = ReportService(report_repository=report_repo, competitor_repository=competitor_repo)
 

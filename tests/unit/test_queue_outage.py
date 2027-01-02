@@ -23,7 +23,7 @@ def _service(report: Report | None = None) -> ReportService:
     reports, competitors = MagicMock(), MagicMock()
     competitors.get_by_id = AsyncMock(return_value=MagicMock(user_id="user-1"))
     reports.get_by_id = AsyncMock(return_value=report)
-    reports.get_by_competitor = AsyncMock(return_value=[report])
+    reports.get_by_competitor = AsyncMock(return_value=[report] if report else [])
     reports.count_by_competitor = AsyncMock(return_value=1)
     reports.create = AsyncMock(side_effect=lambda new: new)
     reports.update = AsyncMock(side_effect=lambda changed: changed)

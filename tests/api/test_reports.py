@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.ai.exceptions import GeminiException
 from src.ai.orchestrator import IntelligenceOrchestrator
@@ -67,6 +67,15 @@ pytestmark = pytest.mark.usefixtures("test_database")
 def unique_email() -> str:
     """Generates a unique email so parallel runs don't collide."""
     return f"test_{uuid.uuid4().hex[:8]}@example.com"
+
+
+async def end_reports(competitor_id: str) -> None:
+    """Ends the reports under way, as the worker does when one fails. Only then can another start."""
+    async with async_session_maker() as session:
+        await session.execute(
+            update(Report).where(Report.competitor_id == competitor_id).values(status="failed")
+        )
+        await session.commit()
 
 
 async def register_and_login(client: AsyncClient) -> tuple[dict, str]:
@@ -313,6 +322,7 @@ async def test_trigger_multiple_reports(auth_context):
     for _ in range(3):
         resp = await client.post(f"/reports/trigger/{competitor_id}", headers=headers)
         assert resp.status_code == 202
+        await end_reports(competitor_id)
 
     list_resp = await client.get(
         f"/reports/{competitor_id}/list",
@@ -419,6 +429,7 @@ async def test_report_index_pagination_and_ownership(auth_context):
     for _ in range(2):
         response = await client.post(f"/reports/trigger/{competitor['id']}", headers=headers)
         assert response.status_code == 202
+        await end_reports(competitor["id"])
     first = (await client.get("/reports/?size=1", headers=headers)).json()
     second = (await client.get("/reports/?size=1&page=2", headers=headers)).json()
     assert first["total"] == 2 and len(first["items"]) == 1
@@ -487,6 +498,7 @@ async def test_a_report_that_failed_at_its_last_step_is_finished_with_one_reques
         await run()
     assert len(asked) == 5
 
+    await end_reports(competitor["id"])
     asked.clear()
     last_step_fails = False
     await run()

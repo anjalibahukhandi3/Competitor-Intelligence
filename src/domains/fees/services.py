@@ -140,7 +140,7 @@ class FeeService:
 
         from src.jobs.evidence import read_fees_task  # noqa: PLC0415 - the job imports this module
 
-        await start_job(self.fee_repo, read_fees_task, competitor_id)
+        await start_job(self.fee_repo, read_fees_task, competitor_id, user_id)
 
 
 class FeeReader:

@@ -21,7 +21,8 @@ from datetime import datetime, timedelta, timezone
 
 import structlog
 
-from src.exceptions import QueueUnavailableException
+from src.core.usage import spend_allowance
+from src.exceptions import AppException, QueueUnavailableException
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.reports.models import (
     REPORT_STATUS_FAILED,
@@ -106,11 +107,13 @@ class ReportService:
         1. Verify the competitor exists and belongs to the user.
         2. Check that the job queue is reachable, so that no report is created
            that nothing will finish.
-        3. Persist a new Report with status='pending'.
-        4. Queue generate_report_task for it.
+        3. Refuse while another report for the competitor is under way, or when
+           the day's allowance is used up.
+        4. Persist a new Report with status='pending'.
+        5. Queue generate_report_task for it.
            The Celery worker picks it up independently and advances the
            status through: pending → processing → completed | failed.
-        5. Return ReportTriggerResponse immediately (HTTP 202) — the client
+        6. Return ReportTriggerResponse immediately (HTTP 202) — the client
            polls GET /reports/{report_id} to track progress.
 
         The import of generate_report_task is done inside the method body
@@ -121,6 +124,18 @@ class ReportService:
 
         from src.jobs.queue import enqueue, ensure_queue_available  # noqa: PLC0415
         await ensure_queue_available()
+
+        unfinished = [
+            report
+            for report in await self.report_repo.get_by_competitor(competitor_id)
+            if report.status in (REPORT_STATUS_PENDING, REPORT_STATUS_PROCESSING)
+        ]
+        await self._fail_abandoned(unfinished)
+        if any(report.status != REPORT_STATUS_FAILED for report in unfinished):
+            raise AppException(
+                "A report for this company is already being made.", 409, code="REPORT_RUNNING"
+            )
+        await spend_allowance("reports", user_id)
 
         report = Report(
             id=str(uuid.uuid4()),
