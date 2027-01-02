@@ -93,7 +93,7 @@ class GeminiClient:
     model : str | None
         Model name. Reads ``GEMINI_MODEL`` from settings when None.
         Defaults to ``gemini-3.6-flash``. When it is overloaded, does not answer
-        or is used up for the day, ``GEMINI_FALLBACK_MODEL`` is asked instead.
+        or is used up for the day, those in ``GEMINI_FALLBACK_MODEL`` are asked in turn.
     timeout : float | None
         Longest time in seconds to wait for one answer. Reads
         ``GEMINI_TIMEOUT_SECONDS`` from settings when None (default 120 s).
@@ -114,7 +114,9 @@ class GeminiClient:
     ) -> None:
         self.api_key = api_key or settings.ai.gemini_api_key
         self.model = model or settings.ai.gemini_model
-        self.fallback_model = settings.ai.gemini_fallback_model
+        others = settings.ai.gemini_fallback_model.split(",")
+        #: The models in the order they are asked, each one once.
+        self.models = list(dict.fromkeys([self.model, *(name.strip() for name in others if name.strip())]))
         self.timeout = timeout or settings.ai.gemini_timeout_seconds
         self.max_wait = max_wait
         self.timeout_retries = timeout_retries
@@ -159,7 +161,7 @@ class GeminiClient:
     ) -> genai_types.GenerateContentResponse:
         """Makes one API call, and another when no answer came in time."""
         # With another model to ask, that one comes next.
-        for _ in range(0 if self._another_model(model) else self.timeout_retries):
+        for _ in range(self.timeout_retries if model == self.models[-1] else 0):
             try:
                 return await self._call(client, model, prompt, config)
             except GeminiTimeoutException as exc:
@@ -194,12 +196,6 @@ class GeminiClient:
     # Async methods required for structured generation
     # ------------------------------------------------------------------
 
-    def _another_model(self, model: str) -> str | None:
-        """Returns the model to ask when ``model`` does not answer."""
-        if model == self.model and self.fallback_model != model:
-            return self.fallback_model or None
-        return None
-
     async def generate_structured(
         self,
         prompt: str,
@@ -208,18 +204,18 @@ class GeminiClient:
         retries: int = 5,
     ) -> T:
         """Sends a prompt to Gemini and parses the JSON response into a Pydantic model."""
-        fallback = self._another_model(self.model)
-        if fallback is None:
-            return await self._generate(self.model, prompt, schema_class, system_prompt, retries)
-        if not is_resting(self.model):
+        *others, last = self.models
+        for model in others:
+            if is_resting(model):
+                continue
             try:
                 return await self._generate(
-                    self.model, prompt, schema_class, system_prompt, min(retries, ATTEMPTS_BEFORE_FALLBACK)
+                    model, prompt, schema_class, system_prompt, min(retries, ATTEMPTS_BEFORE_FALLBACK)
                 )
             except (GeminiBusyException, GeminiTimeoutException, GeminiQuotaException) as exc:
-                logger.warning("Asking another Gemini model", model=fallback, instead_of=self.model, error=str(exc))
-                rest(self.model, REST_SECONDS)
-        return await self._generate(fallback, prompt, schema_class, system_prompt, retries)
+                logger.warning("Asking another Gemini model", instead_of=model, error=str(exc))
+                rest(model, REST_SECONDS)
+        return await self._generate(last, prompt, schema_class, system_prompt, retries)
 
     async def _generate(
         self, model: str, prompt: str, schema_class: type[T], system_prompt: str, retries: int

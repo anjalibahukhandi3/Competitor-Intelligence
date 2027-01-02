@@ -133,3 +133,18 @@ async def test_request_mistakes_are_not_sent_to_another_model(clock, monkeypatch
     with pytest.raises(GeminiException):
         await _ask()
     assert clock.models == ["main"]
+
+
+async def test_the_models_used_without_settings_differ_and_are_asked_in_turn(clock, monkeypatch) -> None:
+    fields = type(settings.ai).model_fields
+    for name in ("gemini_model", "gemini_fallback_model"):
+        monkeypatch.setattr(settings.ai, name, fields[name].default)
+    clock.answers = [_quota("Day", "20s")]
+    assert (await _ask()).text == "ok"
+    assert clock.models == ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    monkeypatch.setattr(settings.ai, "gemini_model", "main")
+    clock.models.clear()
+    clock.answers = [_error(503)] * 2
+    await _ask()
+    # 3.6 is still passed over, as it was used up a moment ago.
+    assert clock.models == ["main", "main", "gemini-3.5-flash-lite"]

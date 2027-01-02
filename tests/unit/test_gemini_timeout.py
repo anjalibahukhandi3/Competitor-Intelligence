@@ -21,7 +21,8 @@ async def _never_answers(**kwargs):
 
 
 @pytest.mark.asyncio
-async def test_unanswered_call_ends_at_the_deadline() -> None:
+async def test_unanswered_call_ends_at_the_deadline(monkeypatch) -> None:
+    monkeypatch.setattr(settings.ai, "gemini_fallback_model", "")
     client = GeminiClient(api_key="test-key", timeout=0.05)
     call = AsyncMock(side_effect=_never_answers)
 
