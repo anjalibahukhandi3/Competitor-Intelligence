@@ -12,7 +12,7 @@ from pydantic import (
     field_validator,
 )
 
-from src.domains.competitors.watching import MAX_WATCHED_PAGES, CheckInterval, PageKind
+from src.domains.competitors.watching import MAX_WATCHED_PAGES, CheckInterval, PageKind, ProblemReason
 
 
 class WatchedPage(BaseModel):
@@ -26,6 +26,13 @@ class WatchedPage(BaseModel):
     @classmethod
     def check_url(cls, value: str) -> str:
         return str(TypeAdapter(HttpUrl).validate_python(value.strip())).rstrip("/")
+
+
+class UnreadPage(WatchedPage):
+    """A watched page that the latest check could not read."""
+
+    reason: ProblemReason
+    since: datetime
 
 
 class CompetitorCreate(BaseModel):
@@ -114,7 +121,13 @@ class CompetitorResponse(BaseModel):
         validation_alias=AliasChoices("pages_to_watch", "watched_pages")
     )
     check_every_hours: int
-    last_checked_at: datetime | None = None
+    last_checked_at: datetime | None = Field(
+        default=None, description="When the latest check was queued or started, whether or not it worked"
+    )
+    last_read_at: datetime | None = Field(
+        default=None, description="When a check last got content from at least one page"
+    )
+    unread_pages: list[UnreadPage] = []
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

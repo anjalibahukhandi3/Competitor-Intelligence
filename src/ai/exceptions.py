@@ -13,6 +13,14 @@ class PageNotFoundException(FirecrawlException):
     pass
 
 
+class PageBlockedException(FirecrawlException):
+    """Raised when the site turns the crawler away, or shows it a robot check."""
+
+
+class CrawlerUnavailableException(FirecrawlException):
+    """Raised when Firecrawl itself did not do the work, so nothing is known about the site."""
+
+
 class TavilyException(AIExecutionException):
     """Raised when Tavily search or news retrieval API operations fail."""
     pass

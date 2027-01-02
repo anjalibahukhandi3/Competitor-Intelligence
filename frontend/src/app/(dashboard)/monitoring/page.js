@@ -1,9 +1,11 @@
 'use client'
 
 import { Suspense, useState, useEffect, useCallback } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import toast from 'react-hot-toast'
 import ChangeEntry from '@/components/changes/ChangeEntry'
+import UnreadPages from '@/components/competitors/UnreadPages'
 import BeforeAfterModal from '@/components/monitoring/BeforeAfterModal'
 import SnapshotViewModal from '@/components/monitoring/SnapshotViewModal'
 import Button from '@/components/ui/Button'
@@ -65,18 +67,19 @@ function MonitoringView() {
   const [comparedSnapshotId, setComparedSnapshotId] = useState(null)
   const [runningMonitoring, setRunningMonitoring] = useState(false)
 
-  useEffect(() => {
-    const fetchCompetitors = async () => {
-      try {
-        const res = await competitorsApi.getAll(1, 100)
-        setCompetitors(res.data.items)
-        setSelectedCompetitorId((current) => current || res.data.items[0]?.id || '')
-      } catch (err) {
-        console.error('Error fetching competitors:', err)
-      }
+  const fetchCompetitors = useCallback(async () => {
+    try {
+      const res = await competitorsApi.getAll(1, 100)
+      setCompetitors(res.data.items)
+      setSelectedCompetitorId((current) => current || res.data.items[0]?.id || '')
+    } catch (err) {
+      console.error('Error fetching competitors:', err)
     }
-    fetchCompetitors()
   }, [])
+
+  useEffect(() => {
+    fetchCompetitors()
+  }, [fetchCompetitors])
 
   const fetchChanges = useCallback(async () => {
     setLoadingChanges(true)
@@ -125,6 +128,7 @@ function MonitoringView() {
   }
 
   const nameById = Object.fromEntries(competitors.map((c) => [c.id, c.company_name]))
+  const unreadable = competitors.filter((c) => c.is_active !== false && c.unread_pages?.length > 0)
   const isFiltered = Boolean(categoryFilter || impactFilter)
 
   return (
@@ -134,7 +138,13 @@ function MonitoringView() {
         description="What changed on the pages you watch."
         actions={
           <>
-            <Button variant="secondary" onClick={refresh}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                fetchCompetitors()
+                refresh()
+              }}
+            >
               Refresh
             </Button>
             <Button loading={runningMonitoring} onClick={handleRunMonitoring}>
@@ -143,6 +153,27 @@ function MonitoringView() {
           </>
         }
       />
+
+      {unreadable.length > 0 && (
+        <section className="surface mb-7" aria-labelledby="unreadable-title">
+          <h2 id="unreadable-title" className="text-base text-danger">
+            Some pages could not be read
+          </h2>
+          <p className="mt-1 text-sm text-muted">Changes on these pages are not noticed.</p>
+          <div className="mt-4 space-y-4">
+            {unreadable.map((c) => (
+              <div key={c.id}>
+                <h3 className="mb-1 text-sm">
+                  <Link href={`/competitors?q=${encodeURIComponent(c.company_name)}`} className="link">
+                    {c.company_name}
+                  </Link>
+                </h3>
+                <UnreadPages pages={c.unread_pages} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <Tabs tabs={TABS} active={activeTab} onChange={setActiveTab} label="View" />
 

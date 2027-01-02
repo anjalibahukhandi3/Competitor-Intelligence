@@ -7,6 +7,10 @@ from typing import Literal, TypedDict
 PageKind = Literal["homepage", "pricing", "features", "product", "careers", "blog", "docs", "fees", "terms"]
 CheckInterval = Literal[6, 12, 24, 72, 168]
 
+#: Why a page could not be read: the site refused, the page does not exist, the
+#: address leads nowhere, Firecrawl itself failed, or anything else.
+ProblemReason = Literal["blocked", "missing", "address", "service", "unreadable"]
+
 DEFAULT_CHECK_HOURS = 24
 #: Every page costs one crawl per check.
 MAX_WATCHED_PAGES = 8
@@ -18,6 +22,14 @@ class PageToWatch(TypedDict):
     url: str
     label: str
     kind: PageKind
+
+
+class PageProblem(TypedDict):
+    """A page the latest check could not read, as stored in ``competitors.page_problems``."""
+
+    url: str
+    reason: ProblemReason
+    since: str
 
 
 def default_pages(website: str) -> list[PageToWatch]:

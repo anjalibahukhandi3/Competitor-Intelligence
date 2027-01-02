@@ -6,14 +6,22 @@ import asyncio
 import hashlib
 import uuid
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import structlog
 
 from src.ai.clients.firecrawl import FirecrawlClient
-from src.ai.exceptions import AIConfigurationException, FirecrawlException, PageNotFoundException
+from src.ai.exceptions import (
+    AIConfigurationException,
+    CrawlerUnavailableException,
+    FirecrawlException,
+    PageBlockedException,
+    PageNotFoundException,
+)
 from src.core.public_address import ensure_public_address
 from src.domains.competitors.repositories import CompetitorRepository
+from src.domains.competitors.watching import ProblemReason
 from src.domains.snapshots.models import CompetitorSnapshot
 from src.domains.snapshots.pages import CapturedPage, pages_of, store_pages
 from src.domains.snapshots.repositories import SnapshotRepository
@@ -34,6 +42,19 @@ class SnapshotCapture:
     previous: CompetitorSnapshot | None
     is_new: bool
     picture_urls: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PageRead:
+    """What came back for one page.
+
+    ``content`` is "" when the page is gone and None when it could not be read.
+    ``problem`` says why there is no content.
+    """
+
+    content: str | None = None
+    picture_url: str | None = None
+    problem: ProblemReason | None = None
 
 
 #: Pages read at the same time. Small Firecrawl plans reject more.
@@ -64,8 +85,9 @@ class SnapshotService:
     async def capture_snapshot(self, competitor_id: str) -> SnapshotCapture:
         """Crawls a competitor's website and compares it with the latest snapshot.
 
-        Nothing is written: the caller saves a new snapshot together with the
-        changes found in it (``SnapshotRepository.create_with_events``).
+        Only which pages could be read is written here, also when the check
+        fails. The caller saves a new snapshot together with the changes found
+        in it (``SnapshotRepository.create_with_events``).
 
         Raises
         ------
@@ -81,27 +103,45 @@ class SnapshotService:
             raise ValueError(f"Competitor not found: {competitor_id!r}")
 
         website = competitor.website.rstrip("/")
-        await ensure_public_address(website)
+        chosen = competitor.pages_to_watch
+        try:
+            await ensure_public_address(website)
+        except ValueError:
+            await self._record(competitor_id, {page["url"]: "address" for page in chosen})
+            raise
         log.info("Taking snapshot", website=website)
 
         slots = asyncio.Semaphore(PARALLEL_READS)
 
-        async def read(url: str) -> tuple[str | None, str | None]:
+        async def read(url: str) -> PageRead:
             async with slots:
                 return await self._read_page(url, website)
 
-        chosen = competitor.pages_to_watch
-        results = await asyncio.gather(*(read(page["url"]) for page in chosen))
+        try:
+            results = await asyncio.gather(*(read(page["url"]) for page in chosen))
+        except AIConfigurationException:
+            await self._record(competitor_id, {page["url"]: "service" for page in chosen})
+            raise
         pages = [
-            CapturedPage(**page, content=text)
-            for page, (text, _) in zip(chosen, results, strict=True)
+            CapturedPage(**page, content=result.content)
+            for page, result in zip(chosen, results, strict=True)
         ]
         picture_urls = {
-            page["url"]: picture
-            for page, (_, picture) in zip(chosen, results, strict=True)
-            if picture
+            page["url"]: result.picture_url
+            for page, result in zip(chosen, results, strict=True)
+            if result.picture_url
         }
-        if not any(page.content for page in pages):
+        any_page_read = any(page.content for page in pages)
+        await self._record(
+            competitor_id,
+            {
+                page["url"]: result.problem
+                for page, result in zip(chosen, results, strict=True)
+                if result.problem
+            },
+            any_page_read,
+        )
+        if not any_page_read:
             raise FirecrawlException("All competitor page crawls failed; no snapshot was recorded")
 
         previous = await self.snapshot_repo.get_latest_by_competitor(competitor_id)
@@ -146,11 +186,15 @@ class SnapshotService:
                 raw += f"\n{page.url}\n{page.content or ''}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
-    async def _read_page(self, url: str, website: str) -> tuple[str | None, str | None]:
-        """Returns a page's markdown and the address of its picture.
+    async def _record(
+        self, competitor_id: str, problems: dict[str, ProblemReason], any_page_read: bool = False
+    ) -> None:
+        await self.competitor_repo.record_reading(
+            competitor_id, problems, any_page_read, datetime.now(timezone.utc)
+        )
 
-        The markdown is "" when the page is gone and None when it could not be read.
-        """
+    async def _read_page(self, url: str, website: str) -> PageRead:
+        """Reads one page. A failure is part of the answer, so the other pages still count."""
         log = logger.bind(page_url=url)
         try:
             if urlsplit(url).netloc != urlsplit(website).netloc:
@@ -160,16 +204,26 @@ class SnapshotService:
             raise
         except PageNotFoundException:
             log.info("Page does not exist")
-            return "", None
+            return PageRead("", problem="missing")
         except Exception as exc:
-            log.warning("Page crawl failed", error=str(exc))
-            return None, None
+            problem = self._reason(exc)
+            log.warning("Page crawl failed", reason=problem, error=str(exc))
+            return PageRead(problem=problem)
 
         markdown = result.get("markdown") or ""
         if not markdown.strip():
             log.warning("Page crawl returned no content")
-            return None, None
-        return markdown, result.get("screenshot")
+            return PageRead(problem="unreadable")
+        return PageRead(markdown, result.get("screenshot"))
+
+    @staticmethod
+    def _reason(exc: Exception) -> ProblemReason:
+        if isinstance(exc, PageBlockedException):
+            return "blocked"
+        if isinstance(exc, CrawlerUnavailableException):
+            return "service"
+        # ensure_public_address() raises it for an address that leads nowhere.
+        return "address" if isinstance(exc, ValueError) else "unreadable"
 
     async def get_snapshot(self, snapshot_id: str, user_id: str) -> SnapshotResponse:
         """Returns a snapshot only when its competitor belongs to the user."""

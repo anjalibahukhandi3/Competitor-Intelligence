@@ -3,15 +3,49 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import httpx
 import structlog
 
-from src.ai.exceptions import AIConfigurationException, FirecrawlException, PageNotFoundException
+from src.ai.exceptions import (
+    AIConfigurationException,
+    CrawlerUnavailableException,
+    FirecrawlException,
+    PageBlockedException,
+    PageNotFoundException,
+)
 from src.config import settings
 from src.core.provider_policy import RETRYABLE_STATUS_CODES, is_api_key_configured
 
 logger = structlog.get_logger(__name__)
+
+#: Answers with which a site turns a visitor away.
+BLOCKED_STATUS_CODES = frozenset({401, 403, 429, 451})
+#: Firecrawl's own answers for a bad key, no credits left and too many requests.
+CRAWLER_STATUS_CODES = frozenset({401, 402, 429})
+
+#: Sentences that only the robot checks of Cloudflare, Akamai, Imperva and others use.
+_ROBOT_CHECK = re.compile(
+    r"checking (?:if the site connection is secure|your browser before accessing)"
+    r"|enable javascript and cookies to continue"
+    r"|needs to review the security of your connection"
+    r"|performing security verification"
+    r"|attention required!\s*\W*\s*cloudflare"
+    r"|sorry, you have been blocked"
+    r"|you don.t have permission to access .{0,200}?on this server"
+    r"|pardon our interruption"
+    r"|request unsuccessful\. incapsula",
+    re.IGNORECASE | re.DOTALL,
+)
+#: Words that a real page can contain too, so they count only on a nearly empty one.
+_ROBOT_WORDS = re.compile(r"just a moment|verify(?:ing)? (?:that )?you are (?:a )?human|are you a robot", re.IGNORECASE)
+
+
+def is_robot_check(markdown: str) -> bool:
+    """Tells a "verify you are human" page, often sent with status 200, from a real one."""
+    text = markdown.strip()
+    return bool(len(text) < 3000 and _ROBOT_CHECK.search(text) or len(text) < 400 and _ROBOT_WORDS.search(text))
 
 
 class FirecrawlClient:
@@ -46,6 +80,10 @@ class FirecrawlClient:
         ------
         PageNotFoundException
             The site answered that the page does not exist.
+        PageBlockedException
+            The site refused the crawler or showed a robot check instead of the page.
+        CrawlerUnavailableException
+            Firecrawl could not be reached, or refused the request itself.
         FirecrawlException
             The page could not be read, or came back without usable content.
         """
@@ -92,6 +130,10 @@ class FirecrawlClient:
                             status = int(metadata.get("statusCode") or 200)
                             if status in (404, 410):
                                 raise PageNotFoundException(f"Page does not exist (origin status {status})")
+                            if status in BLOCKED_STATUS_CODES:
+                                raise PageBlockedException(f"The site refused the request (origin status {status})")
+                            if isinstance(markdown, str) and is_robot_check(markdown):
+                                raise PageBlockedException("The site showed a robot check")
                             if (body.get("success") is False or status >= 400
                                     or metadata.get("error") or not isinstance(markdown, str)
                                     or not markdown.strip()):
@@ -130,9 +172,12 @@ class FirecrawlClient:
                         await asyncio.sleep(2 ** attempt)
                         continue
 
-                    raise FirecrawlException(
-                        f"Firecrawl API scrape failed with status {response.status_code}"
+                    failure = (
+                        CrawlerUnavailableException
+                        if response.status_code in CRAWLER_STATUS_CODES
+                        else FirecrawlException
                     )
+                    raise failure(f"Firecrawl API scrape failed with status {response.status_code}")
 
                 except (httpx.RequestError, httpx.TimeoutException) as exc:
                     duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
@@ -145,6 +190,6 @@ class FirecrawlClient:
                     if attempt < retries:
                         await asyncio.sleep(2 ** attempt)
                         continue
-                    raise FirecrawlException(f"Firecrawl network error: {exc}") from exc
+                    raise CrawlerUnavailableException(f"Firecrawl network error: {exc}") from exc
 
         raise FirecrawlException("Firecrawl scrape retries exhausted.")

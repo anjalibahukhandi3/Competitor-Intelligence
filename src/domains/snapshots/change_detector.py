@@ -8,6 +8,7 @@ import structlog
 
 from src.ai.clients.gemini import GeminiClient
 from src.domains.snapshots.models import ChangeEvent, CompetitorSnapshot
+from src.domains.snapshots.page_diff import diff_lines, has_price, pick_lines, shorten_line
 from src.domains.snapshots.pages import CapturedPage, pages_of
 from src.domains.snapshots.schemas import DetectedChangeAnalysis
 
@@ -15,12 +16,14 @@ logger = structlog.get_logger(__name__)
 
 #: Characters of changed text sent to the AI for one check.
 DIFF_PROMPT_LIMIT = 8000
+#: Added and removed lines sent for one page, each.
+MAX_DIFF_LINES = 100
 
 
 class ChangeDetector:
     """Diffs two consecutive competitor snapshots and describes what changed.
 
-    Uses a simple line-diff to find added/removed content, then invokes
+    Uses a line-diff (``page_diff``) to find added/removed content, then invokes
     GeminiClient to classify changes and assess business impact.
 
     Change categories: Pricing | Features | Homepage | Hiring | Marketing |
@@ -58,7 +61,7 @@ class ChangeDetector:
             # None means the page has never been read, so there is nothing to compare.
             if old is None or page.content is None:
                 continue
-            added, removed = self._diff_lines(old, page.content)
+            added, removed = diff_lines(old, page.content)
             if added or removed:
                 diffs.append((page, added, removed))
 
@@ -70,7 +73,7 @@ class ChangeDetector:
             competitor_id=competitor_id,
             # Every page gets an equal share, so a long one cannot push out the rest.
             diff_text="\n\n".join(
-                self._format_diff(page.label, added, removed)[: DIFF_PROMPT_LIMIT // len(diffs)]
+                self._format_diff(page.label, added, removed, DIFF_PROMPT_LIMIT // len(diffs))
                 for page, added, removed in diffs
             ),
         )
@@ -88,9 +91,20 @@ class ChangeDetector:
                 for page, added, removed in diffs
             ]
 
+        categories = list(dict.fromkeys(analysis.categories))
+        # A new price is filed under Pricing whatever the AI calls it: the
+        # filters and the alerts go by it.
+        if "Pricing" not in categories and any(
+            page.category == "Pricing" and any(map(has_price, added + removed))
+            for page, added, removed in diffs
+        ):
+            categories.append("Pricing")
+        if not categories:
+            categories = list(dict.fromkeys(page.category for page, _, _ in diffs))
+
         log.info(
             "Changes classified",
-            categories=analysis.categories,
+            categories=categories,
             impact=analysis.impact_score,
         )
         return [
@@ -102,7 +116,7 @@ class ChangeDetector:
                 removed_content=analysis.removed_highlights,
                 impact_score=analysis.impact_score,
             )
-            for category in analysis.categories
+            for category in categories
         ]
 
     # ------------------------------------------------------------------
@@ -120,33 +134,24 @@ class ChangeDetector:
 
     @staticmethod
     def _excerpt(lines: list[str], limit: int = 20) -> str | None:
-        """Joins the first lines of a diff for display, noting how many were left out."""
-        if not lines:
-            return None
-        shown = lines[:limit]
-        if len(lines) > limit:
-            shown.append(f"… and {len(lines) - limit} more lines")
-        return "\n".join(shown)
+        """Joins lines of a diff for display, noting how many were left out."""
+        return "\n".join(pick_lines(lines, limit)) or None
 
     @staticmethod
-    def _diff_lines(old: str, new: str) -> tuple[list[str], list[str]]:
-        """Returns the non-blank lines that were added and removed."""
-        old_lines = set(old.splitlines())
-        new_lines = set(new.splitlines())
-        added = [line for line in new.splitlines() if line not in old_lines and line.strip()]
-        removed = [line for line in old.splitlines() if line not in new_lines and line.strip()]
-        return added, removed
+    def _format_diff(label: str, added: list[str], removed: list[str], limit: int = DIFF_PROMPT_LIMIT) -> str:
+        """Returns a compact diff for the prompt; unchanged lines are left out.
 
-    @staticmethod
-    def _format_diff(label: str, added: list[str], removed: list[str]) -> str:
-        """Returns a compact diff for the prompt; unchanged lines are left out."""
+        Added and removed lines get half the room each, so that many new lines
+        cannot push out what was there before.
+        """
+        sections = [(title, sign, lines) for title, sign, lines in
+                    (("ADDED:", "+", added), ("REMOVED:", "-", removed)) if lines]
         parts = [f"=== {label.upper()} CHANGES ==="]
-        if added:
-            parts.append("ADDED:")
-            parts.extend(f"+ {line}" for line in added[:100])
-        if removed:
-            parts.append("REMOVED:")
-            parts.extend(f"- {line}" for line in removed[:100])
+        room = (limit - 100 - len(label)) // max(len(sections), 1)
+        for title, sign, lines in sections:
+            parts.append(title)
+            shortened = [shorten_line(line, room // 4) for line in lines]
+            parts.extend(f"{sign} {line}" for line in pick_lines(shortened, MAX_DIFF_LINES, room))
         return "\n".join(parts)
 
     async def _classify_with_gemini(

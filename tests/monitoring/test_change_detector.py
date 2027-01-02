@@ -15,7 +15,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.domains.snapshots.schemas import DetectedChangeAnalysis
-from src.domains.snapshots.change_detector import ChangeDetector
+from src.domains.snapshots.change_detector import DIFF_PROMPT_LIMIT, ChangeDetector
+from src.domains.snapshots.page_diff import diff_lines
 
 
 # ---------------------------------------------------------------------------
@@ -179,16 +180,94 @@ class TestChangeDetector:
         assert events[0].snapshot_id == "snap-new"
 
     def test_diff_lines_returns_nothing_for_identical_content(self) -> None:
-        """_diff_lines finds nothing when old and new are identical."""
+        """diff_lines finds nothing when old and new are identical."""
         text = "line one\nline two\n"
-        assert ChangeDetector._diff_lines(text, text) == ([], [])
+        assert diff_lines(text, text) == ([], [])
 
     def test_diff_lines_and_format_show_added_and_removed_lines(self) -> None:
         """Added and removed lines are found and labelled for the prompt."""
-        added, removed = ChangeDetector._diff_lines(
+        added, removed = diff_lines(
             "line one\nline two\n", "line one\nline three\n"
         )
         diff = ChangeDetector._format_diff("homepage", added, removed)
 
         assert "ADDED:\n+ line three" in diff
         assert "REMOVED:\n- line two" in diff
+
+    async def test_a_change_the_ai_files_nowhere_is_kept(self, mock_gemini: AsyncMock) -> None:
+        """Without a category from the AI, the page decides."""
+        mock_gemini.extract_structured.return_value.categories = []
+        events = await self._make_detector(mock_gemini).detect_changes(
+            competitor_id=COMPETITOR_ID,
+            previous_snapshot=_make_snapshot("a", homepage="Old", pricing="Same"),
+            new_snapshot=_make_snapshot("b", homepage="New", pricing="Same"),
+        )
+        assert [event.category for event in events] == ["Homepage"]
+
+    async def test_a_new_price_is_always_filed_under_pricing(self, mock_gemini: AsyncMock) -> None:
+        """The alert rule "prices" goes by the category, and the AI may choose another."""
+        mock_gemini.extract_structured.return_value.categories = ["Features", "Features"]
+        events = await self._make_detector(mock_gemini).detect_changes(
+            competitor_id=COMPETITOR_ID,
+            previous_snapshot=_make_snapshot("a", pricing="Pro $49"),
+            new_snapshot=_make_snapshot("b", pricing="Pro $99"),
+        )
+        assert [event.category for event in events] == ["Features", "Pricing"]
+
+    @pytest.mark.parametrize("long_line", [False, True])
+    async def test_prices_reach_the_ai_in_a_very_large_edit(
+        self, mock_gemini: AsyncMock, long_line: bool
+    ) -> None:
+        old = "\n".join(f"- feature number {i} of the long list" for i in range(300))
+        padding = "words " * 2000 if long_line else ""
+        await self._make_detector(mock_gemini).detect_changes(
+            competitor_id=COMPETITOR_ID,
+            previous_snapshot=_make_snapshot("a", pricing=f"{old}\n{padding}Pro $49/mo"),
+            new_snapshot=_make_snapshot("b", pricing=f"{old.title()}\n{padding}Pro $99/mo"),
+        )
+        prompt = mock_gemini.extract_structured.await_args.kwargs["prompt"]
+        assert "$49/mo" in prompt and "$99/mo" in prompt
+        assert len(prompt) < DIFF_PROMPT_LIMIT + 500
+
+
+PLANS = "# Pricing\n## Starter\n$49\n## Pro\n$49\n## Business\n$99"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "added", "removed"),
+    [
+        # Both prices are elsewhere on the page too.
+        (PLANS, PLANS.replace("Pro\n$49", "Pro\n$99"), ["Pro: $99"], ["Pro: $49"]),
+        ("Pro\n₹499\nTeam\n₹999\nOld\n₹999", "Pro\n₹999\nTeam\n₹999\nOld\n₹499",
+         ["Pro: ₹999", "Old: ₹499"], ["Pro: ₹499", "Old: ₹999"]),
+        ("## Card\nLate fee\n2%\nCash\n3%", "## Card\nLate fee\n3%\nCash\n3%",
+         ["Card > Late fee: 3%"], ["Card > Late fee: 2%"]),
+        # A renamed plan does not hide its new price.
+        (PLANS, PLANS.replace("## Pro\n$49", "## Pro plan\n$99"),
+         ["## Pro plan", "Pro plan: $99"], ["## Pro", "Pro: $49"]),
+        # A feature moves to a dearer plan.
+        ("## Free\n- SSO\n- Chat\n## Pro\n- Priority", "## Free\n- Chat\n## Pro\n- SSO\n- Priority",
+         ["- SSO"], ["- SSO"]),
+    ],
+)
+def test_a_moved_price_or_feature_is_a_change(old, new, added, removed) -> None:
+    assert diff_lines(old, new) == (added, removed)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # Plans, quotes and menus in another order
+        (PLANS, "# Pricing\n## Business\n$99\n## Starter\n$49\n## Pro\n$49"),
+        ("## Customers\nGreat app\nSaved us hours", "## Customers\nSaved us hours\nGreat app"),
+        ("## A\n- [Home](/)\n## B\ntext", "## A\n## B\n- [Home](/)\ntext"),
+        ("Pro\n\n$49", "Pro\n$49\n"),
+    ],
+)
+def test_the_same_content_in_another_order_is_not_a_change(old, new) -> None:
+    assert diff_lines(old, new) == ([], [])
+
+
+def test_renaming_a_section_does_not_repeat_its_prices() -> None:
+    old = "## Plans 2026\nPro\n$49\nTeam\n$99"
+    assert diff_lines(old, old.replace("2026", "2027")) == (["## Plans 2027"], ["## Plans 2026"])

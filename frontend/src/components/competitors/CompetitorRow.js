@@ -3,7 +3,7 @@ import Menu from '@/components/ui/Menu'
 import { formatDate, stripProtocol } from '@/utils/helpers'
 
 export const COMPETITOR_COLUMNS =
-  'md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_4.5rem_2.5rem]'
+  'md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_6.5rem_2.5rem]'
 
 export default function CompetitorRow({
   competitor,
@@ -17,6 +17,7 @@ export default function CompetitorRow({
   onToggleActive,
 }) {
   const isActive = competitor.is_active !== false
+  const hasUnreadPages = isActive && competitor.unread_pages?.length > 0
   const actions = [
     ['View', onView],
     ['Edit', onEdit],
@@ -54,7 +55,17 @@ export default function CompetitorRow({
         <span className="md:hidden">Added </span>
         {formatDate(competitor.created_at)}
       </p>
-      <p className={`text-sm ${isActive ? '' : 'text-muted'}`}>{isActive ? 'Active' : 'Paused'}</p>
+      {hasUnreadPages ? (
+        <button
+          type="button"
+          onClick={() => onView(competitor)}
+          className="justify-self-start text-left text-sm text-danger hover:underline"
+        >
+          {competitor.unread_pages.length < competitor.watched_pages.length ? 'Partly read' : 'Not readable'}
+        </button>
+      ) : (
+        <p className={`text-sm ${isActive ? '' : 'text-muted'}`}>{isActive ? 'Active' : 'Paused'}</p>
+      )}
 
       <div className="absolute right-0 top-3 group-first:-top-1 md:static">
         <Menu

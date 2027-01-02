@@ -7,9 +7,10 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.ai.exceptions import GeminiQuotaException
+from src.ai.quotes import figures_in
 from src.domains.competitors.repositories import CompetitorRepository
 from src.domains.prices.repositories import PriceReadingRepository
-from src.domains.prices.services import PriceReader
+from src.domains.prices.services import PriceReader, find_moves
 from src.domains.snapshots.capture import SnapshotCapture, SnapshotService
 from src.domains.snapshots.change_detector import ChangeDetector
 from src.domains.snapshots.pages import pages_of
@@ -91,7 +92,8 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
             capture = await snapshot_service.capture_snapshot(competitor_id)
             if not capture.is_new:
                 logger.info("Monitoring skipped — content unchanged", competitor_id=competitor_id)
-                await _save_extras(session_maker, capture)
+                if await _save_extras(session_maker, capture):
+                    _queue_alerts(capture.snapshot.id)
                 return {"competitor_id": competitor_id, "skipped": True, "reason": "no_change"}
 
             events = []
@@ -114,8 +116,8 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
                 change_count=len(events),
             )
 
-        await _save_extras(session_maker, capture)
-        if events:
+        price_moved = await _save_extras(session_maker, capture)
+        if events or price_moved:
             _queue_alerts(snapshot.id)
 
         return {
@@ -128,12 +130,13 @@ async def _run_monitoring_pipeline(competitor_id: str) -> dict:
 
 async def _save_extras(
     session_maker: async_sessionmaker[AsyncSession], capture: SnapshotCapture
-) -> None:
-    """Saves the prices and pictures that belong to a check.
+) -> bool:
+    """Saves the prices and pictures that belong to a check, and tells whether a price moved.
 
     The check is already stored, so a failure here is logged and nothing more.
     Also runs when nothing changed, to fill in what failed the last time.
     """
+    price_moved = False
     snapshot_id = capture.snapshot.id
     log = logger.bind(snapshot_id=snapshot_id)
     try:
@@ -141,9 +144,20 @@ async def _save_extras(
             snapshot = await SnapshotRepository(session).get_by_id(snapshot_id)
             page = next((p for p in pages_of(snapshot) if p.kind == "pricing"), None)
             if page:
-                await PriceReader(PriceReadingRepository(session)).read_if_changed(
+                readings = PriceReadingRepository(session)
+                reading = await PriceReader(readings).read_if_changed(
                     snapshot.competitor, page.content, page.url, snapshot_id
                 )
+                if reading:
+                    # Plans the AI merely named differently, and amounts that are
+                    # not on the page, are no reason to alert anyone.
+                    on_page = figures_in(page.content or "")
+                    price_moved = any(
+                        move.at == reading.captured_at
+                        and move.kind in ("raised", "lowered")
+                        and figures_in(move.after or "") <= on_page
+                        for move in find_moves(await readings.get_by_competitor(snapshot.competitor_id))
+                    )
     except Exception as exc:  # noqa: BLE001 - see the docstring
         log.warning("Prices could not be read", error=str(exc))
     try:
@@ -153,6 +167,7 @@ async def _save_extras(
             )
     except Exception as exc:  # noqa: BLE001 - see the docstring
         log.warning("Pictures could not be saved", error=str(exc))
+    return price_moved
 
 
 def _queue_alerts(snapshot_id: str) -> None:

@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domains.competitors.models import Competitor
+from src.domains.competitors.watching import PageProblem, ProblemReason
 from src.domains.users.models import User
 
 
@@ -107,6 +108,27 @@ class CompetitorRepository:
         await self.db.execute(
             update(Competitor).where(Competitor.id.in_(competitor_ids)).values(last_checked_at=now)
         )
+        await self.db.commit()
+
+    async def record_reading(
+        self, competitor_id: str, problems: dict[str, ProblemReason], any_page_read: bool, now: datetime
+    ) -> None:
+        """Records how a check went: the pages it could not read, by address, and the reason.
+
+        A page that was already unreadable keeps the time it first went wrong.
+        """
+        known = await self.db.scalar(
+            select(Competitor.page_problems).where(Competitor.id == competitor_id).with_for_update()
+        )
+        since = {problem["url"]: problem["since"] for problem in known or []}
+        found: list[PageProblem] = [
+            {"url": url, "reason": reason, "since": since.get(url, now.isoformat())}
+            for url, reason in problems.items()
+        ]
+        values: dict = {"page_problems": found or None}
+        if any_page_read:
+            values["last_read_at"] = now
+        await self.db.execute(update(Competitor).where(Competitor.id == competitor_id).values(**values))
         await self.db.commit()
 
     async def get_all_active(self) -> list[Competitor]:

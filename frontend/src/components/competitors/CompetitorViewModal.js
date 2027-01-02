@@ -1,5 +1,6 @@
 import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
+import UnreadPages from '@/components/competitors/UnreadPages'
 import { CHECK_INTERVALS } from '@/utils/constants'
 import { formatDate, formatDateTime, stripProtocol } from '@/utils/helpers'
 
@@ -23,7 +24,11 @@ export default function CompetitorViewModal({
 
   const interval = CHECK_INTERVALS.find(({ hours }) => hours === competitor.check_every_hours)
   if (interval) details.push(['Checked', interval.label])
-  if (competitor.last_checked_at) details.push(['Last check', formatDateTime(competitor.last_checked_at)])
+  details.push([
+    'Last read',
+    competitor.last_read_at ? formatDateTime(competitor.last_read_at) : 'Not yet',
+  ])
+  const unreadPages = competitor.unread_pages || []
 
   const closeThen = (action) => () => {
     onClose()
@@ -50,6 +55,18 @@ export default function CompetitorViewModal({
           </div>
         ))}
       </dl>
+
+      {unreadPages.length > 0 && (
+        <div className="mt-5">
+          <h3 className="text-sm text-danger">Pages that could not be read</h3>
+          <div className="mt-2">
+            <UnreadPages pages={unreadPages} />
+          </div>
+          <p className="mt-2 text-sm text-muted">
+            Changes on these pages are not noticed. Use “Choose what to watch” to correct an address.
+          </p>
+        </div>
+      )}
 
       {competitor.description && (
         <div className="mt-5">

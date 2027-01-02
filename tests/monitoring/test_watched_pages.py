@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import update
 
-from src.ai.exceptions import FirecrawlException
+from src.ai.exceptions import FirecrawlException, PageBlockedException, PageNotFoundException
 from src.ai.schemas import PricingAgentOutput, PricingTier
 from src.database import async_session_maker
 from src.domains.competitors.models import Competitor
@@ -29,11 +29,13 @@ def world(tmp_path, monkeypatch):
     """The competitor's website, and what the services around it answered."""
     site = SimpleNamespace(
         text={SITE: "Welcome", f"{SITE}/pricing": "Team $20", f"{SITE}/jobs": "Two open roles"},
-        picture=draw_page(), read=[], alerts=[], gemini_down=False,
+        picture=draw_page(), read=[], alerts=[], gemini_down=False, category="Pricing", tiers=None,
     )
 
     async def scrape(self, url, retries=3, screenshot=False):
         site.read.append(url)
+        if isinstance(site.text.get(url), Exception):
+            raise site.text[url]
         if site.text.get(url) is None:
             raise FirecrawlException("No usable page content")
         return {"markdown": site.text[url], "screenshot": f"https://pictures.example/{len(site.read)}"}
@@ -42,9 +44,10 @@ def world(tmp_path, monkeypatch):
         if site.gemini_down:
             raise RuntimeError("Gemini is down")
         if schema_class is DetectedChangeAnalysis:
-            return DetectedChangeAnalysis(categories=["Pricing"], summary="Team costs more", impact_score="High")
+            return DetectedChangeAnalysis(categories=[site.category], summary="Team costs more", impact_score="High")
         price = site.text[f"{SITE}/pricing"].removeprefix("Team ")
-        return PricingAgentOutput(tiers=[PricingTier(tier_name="Team", price=f"{price}/mo")],
+        tiers = site.tiers or {"Team": f"{price}/mo"}
+        return PricingAgentOutput(tiers=[PricingTier(tier_name=name, price=price) for name, price in tiers.items()],
                                   has_free_tier=False, has_enterprise_tier=False, confidence=1)
 
     async def download(url):
@@ -194,3 +197,92 @@ async def test_each_competitor_is_due_after_its_own_interval() -> None:
         queue.reset_mock()
         await _enqueue_due_checks()
         queue.assert_not_called()
+
+
+async def _reading(client, competitor_id) -> tuple[str | None, dict[str, str]]:
+    """When the competitor was last read, and the reason for each page that could not be."""
+    saved = (await client.get(f"/competitors/{competitor_id}")).json()
+    return saved["last_read_at"], {page["label"]: page["reason"] for page in saved["unread_pages"]}
+
+
+async def test_a_price_that_moves_to_one_already_on_the_page_is_found(world) -> None:
+    """Pro goes from $49 to $99, and both stay on the page for other plans."""
+    client, _ = await signed_in_client()
+    rival = await add_competitor(client)
+    page = "## Starter\n$49\n## Pro\n$49\n## Business\n$99"
+    world.text[f"{SITE}/pricing"], world.tiers = page, {"Starter": "$49", "Pro": "$49", "Business": "$99"}
+    await _run_monitoring_pipeline(rival["id"])
+    world.text[f"{SITE}/pricing"] = page.replace("Pro\n$49", "Pro\n$99")
+    world.tiers = world.tiers | {"Pro": "$99"}
+    world.category = "Features"
+
+    result = await _run_monitoring_pipeline(rival["id"])
+    assert result["change_count"] == 2
+    assert world.alerts == [result["snapshot_id"]]
+    assert {c["category"] for c in (await client.get("/changes")).json()["items"]} == {"Features", "Pricing"}
+
+
+async def test_a_price_read_later_still_sends_an_alert(world) -> None:
+    """The AI was down when the price changed, so the next check reads it, on an unchanged page."""
+    client, _ = await signed_in_client()
+    rival = await add_competitor(client)
+    await _run_monitoring_pipeline(rival["id"])
+    world.text[f"{SITE}/pricing"], world.gemini_down = "Team $25", True
+    await _run_monitoring_pipeline(rival["id"])
+    world.alerts.clear()
+
+    world.gemini_down = False
+    assert (await _run_monitoring_pipeline(rival["id"]))["skipped"] is True
+    assert len(world.alerts) == 1
+    await _run_monitoring_pipeline(rival["id"])
+    assert len(world.alerts) == 1
+
+
+@pytest.mark.parametrize("tiers", [{"Team plan": "$20"}, {"Team": "$79"}], ids=["renamed", "not on the page"])
+async def test_a_doubtful_price_alone_sends_no_alert(world, tiers) -> None:
+    client, _ = await signed_in_client()
+    rival = await add_competitor(client)
+    world.text[f"{SITE}/pricing"], world.tiers = "Team $20\nA\nB", {"Team": "$20"}
+    await _run_monitoring_pipeline(rival["id"])
+    world.text[f"{SITE}/pricing"], world.tiers = "Team $20\nB\nA", tiers
+    assert (await _run_monitoring_pipeline(rival["id"]))["change_count"] == 0
+    assert world.alerts == []
+
+
+async def test_a_blocked_site_does_not_look_checked(world) -> None:
+    client, _ = await signed_in_client()
+    rival = await add_competitor(client)
+    assert await _reading(client, rival["id"]) == (None, {})
+    await _run_monitoring_pipeline(rival["id"])
+    read_at, problems = await _reading(client, rival["id"])
+    assert (read_at is not None, problems) == (True, {})
+
+    world.text = {url: PageBlockedException("403") for url in world.text}
+    with pytest.raises(FirecrawlException):
+        await _run_monitoring_pipeline(rival["id"])
+    assert await _reading(client, rival["id"]) == (read_at, {"Homepage": "blocked", "Pricing": "blocked"})
+    first = (await client.get(f"/competitors/{rival['id']}")).json()["unread_pages"][1]["since"]
+
+    # The homepage is back. The pricing page is gone, and was unreadable all along.
+    world.text = {SITE: "Welcome", f"{SITE}/pricing": PageNotFoundException("404")}
+    await _run_monitoring_pipeline(rival["id"])
+    later, problems = await _reading(client, rival["id"])
+    assert (later > read_at, problems) == (True, {"Pricing": "missing"})
+    saved = (await client.get(f"/competitors/{rival['id']}")).json()
+    assert saved["unread_pages"][0]["since"] == first
+
+    # A page that is no longer watched is no longer a problem.
+    await client.patch(f"/competitors/{rival['id']}", json={"watched_pages": [rival["watched_pages"][0], CAREERS]})
+    assert (await _reading(client, rival["id"]))[1] == {}
+
+
+async def test_an_address_that_leads_nowhere_is_reported(world, monkeypatch) -> None:
+    client, _ = await signed_in_client()
+    rival = await add_competitor(client)
+    monkeypatch.setattr(
+        "src.domains.snapshots.capture.ensure_public_address",
+        AsyncMock(side_effect=ValueError("Competitor hostname could not be resolved")),
+    )
+    with pytest.raises(ValueError):
+        await _run_monitoring_pipeline(rival["id"])
+    assert await _reading(client, rival["id"]) == (None, {"Homepage": "address", "Pricing": "address"})

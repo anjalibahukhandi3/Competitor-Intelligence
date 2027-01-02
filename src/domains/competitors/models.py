@@ -8,7 +8,7 @@ from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
-from src.domains.competitors.watching import DEFAULT_CHECK_HOURS, PageToWatch, default_pages
+from src.domains.competitors.watching import DEFAULT_CHECK_HOURS, PageProblem, PageToWatch, default_pages
 
 if TYPE_CHECKING:
     from src.domains.reports.models import Report
@@ -132,6 +132,20 @@ class Competitor(Base):
         comment="When the latest check was queued or started",
     )
 
+    last_read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        comment="When a check last got content from at least one page",
+    )
+
+    page_problems: Mapped[list[PageProblem] | None] = mapped_column(
+        JSON(none_as_null=True),
+        nullable=True,
+        default=None,
+        comment="Pages the latest check could not read as [{url, reason, since}]",
+    )
+
     # ------------------------------------------------------------------
     # Audit Timestamp
     # ------------------------------------------------------------------
@@ -160,6 +174,12 @@ class Competitor(Base):
     def pages_to_watch(self) -> list[PageToWatch]:
         """The chosen pages, or the homepage and pricing page by default."""
         return self.watched_pages or default_pages(self.website)
+
+    @property
+    def unread_pages(self) -> list[dict]:
+        """The watched pages that the latest check could not read, with the reason."""
+        problems = {problem["url"]: problem for problem in self.page_problems or []}
+        return [{**page, **problems[page["url"]]} for page in self.pages_to_watch if page["url"] in problems]
 
     def __repr__(self) -> str:
         return f"<Competitor id={self.id!r} company={self.company_name!r} user_id={self.user_id!r}>"

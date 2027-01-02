@@ -5,7 +5,7 @@ import { createFeatures } from './features.mjs'
 
 const ago = hours => new Date(Date.now() - hours * 3600000).toISOString()
 function watching(website) {
-  return {is_own_company:false, check_every_hours:24, last_checked_at:ago(3), watched_pages:[
+  return {is_own_company:false, check_every_hours:24, last_checked_at:ago(3), last_read_at:ago(3), unread_pages:[], watched_pages:[
     {url:website, label:'Homepage', kind:'homepage'},
     {url:website+'/pricing', label:'Pricing', kind:'pricing'}]}
 }
