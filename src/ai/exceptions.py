@@ -27,6 +27,10 @@ class GeminiTimeoutException(GeminiException):
     """Raised when Gemini does not answer in time."""
 
 
+class GeminiBusyException(GeminiException):
+    """Raised when Google keeps reporting that a model is overloaded."""
+
+
 class GeminiQuotaException(GeminiException):
     """Raised when the day's Gemini requests are used up. Retrying helps only the next day."""
 

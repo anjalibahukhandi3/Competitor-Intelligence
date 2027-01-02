@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 #: Characters of one page sent to the AI.
 PAGE_TEXT_LIMIT = 120_000
@@ -41,6 +41,33 @@ def linked_hosts(markdown: str, limit: int = 40) -> list[str]:
         if host:
             hosts.setdefault(host.removeprefix("www."))
     return list(hosts)[:limit]
+
+
+#: Link texts that lead to a company's own openings, the most direct ones first.
+_CAREERS = (
+    re.compile(r"(see |view |all |current )*(open|job) (positions?|roles?|openings?)", re.IGNORECASE),
+    re.compile(r"careers?( at .+| page)?|jobs( at .+)?|work (with|for) us|join (us|our team)|we.re hiring!?", re.IGNORECASE),
+)
+
+
+def careers_link(markdown: str, website: str) -> str | None:
+    """Returns the address of the jobs page that a homepage links to."""
+    links = [
+        (readable_text(label), target.split()[0])
+        for label, target in _LINK.findall(_IMAGE.sub("", markdown))
+        if target.strip()
+    ]
+    for wanted in _CAREERS:
+        for label, target in links:
+            address = urljoin(website, target)
+            # LinkedIn shows its jobs to signed-in people only.
+            if (
+                wanted.fullmatch(label.strip(" *_→>\n"))
+                and address.startswith(("https://", "http://"))
+                and not is_same_site(address, "https://linkedin.com")
+            ):
+                return address
+    return None
 
 
 def same_page(first: str, second: str) -> bool:

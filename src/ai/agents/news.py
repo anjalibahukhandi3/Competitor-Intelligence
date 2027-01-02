@@ -3,11 +3,25 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
 from src.ai.agents.base import BaseAgent
 from src.ai.agents.search_results import usable_results
 from src.ai.clients.gemini import GeminiClient
 from src.ai.clients.tavily import TavilyClient
 from src.ai.schemas import NewsAgentInput, NewsAgentOutput, NewsItem
+
+
+def _date(text: str | None) -> datetime | None:
+    """Reads the date of a search result, which comes as in an email or as in ISO 8601."""
+    for read in (datetime.fromisoformat, parsedate_to_datetime):
+        try:
+            found = read(text or "")
+        except ValueError:
+            continue
+        return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
+    return None
 
 
 def _used_sources(result: NewsAgentOutput, search_results: list[dict[str, str]]) -> list[str]:
@@ -16,11 +30,15 @@ def _used_sources(result: NewsAgentOutput, search_results: list[dict[str, str]])
     for number, item in enumerate(result.items):
         events.setdefault((item.event or f"#{number}").strip().casefold(), item)
     result.items = list(events.values())
-    found = {row["url"] for row in search_results if row.get("url")}
+    found = {row["url"]: _date(row.get("published_date")) for row in search_results if row.get("url")}
     for item in result.items:
         if item.url not in found:
             item.url = None
         item.other_urls = [url for url in dict.fromkeys(item.other_urls) if url in found and url != item.url]
+        # The event was known when the first article about it came out.
+        dates = [found[url] for url in (item.url, *item.other_urls) if url and found[url]]
+        if dates:
+            item.published_at = min(dates)
     return list(dict.fromkeys(url for item in result.items for url in (item.url, *item.other_urls) if url))
 
 
@@ -67,6 +85,8 @@ class NewsAgent(BaseAgent[NewsAgentInput, NewsAgentOutput]):
             f"Compare the date with the text. When the text is about an earlier time, such as figures of years "
             f"ago, leave the result out. Leave out outage trackers and status pages built from user reports. "
             f"When a source gives a rank, add the size or share behind it, and mention losses and growth it states. "
+            f"Give a value together with every earlier one the articles compare it with, such as a valuation that is "
+            f"above last month's and below its peak, or a profit and that of the year before. "
             f"Owners selling their shares is not a sign of confidence. Name whoever holds a view or a doubt, as the "
             f"article does. Leave out share price pages, and results of a quarter that an article reported earlier. "
             f"Report bad news and open conditions as carefully as good news: a deal that still needs approval is "

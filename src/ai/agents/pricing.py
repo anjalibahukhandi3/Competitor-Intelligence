@@ -79,7 +79,11 @@ class PricingAgent(BaseAgent[PricingAgentInput, PricingAgentOutput]):
             f"Name the product each charge belongs to, from the section it stands in: a transfer fee listed "
             f"with a credit card says nothing about transfers from an account. When a price has a footnote "
             f"mark, put what the footnote says in condition, or that the page adds conditions. When tax such as "
-            f"GST is added to a charge, say so in condition."
+            f"GST is added to a charge, say so in condition. "
+            f"List surcharges on kinds of payment, such as fuel, rent or wallet loading, one by one. "
+            f"What a product pays or waives, such as savings and deposit interest with their range, or a zero "
+            f"joining fee, belongs in the key features of its tier. An account or card without a plan price is "
+            f"a tier too, with the price the page states."
         )
 
         system_prompt = (

@@ -95,12 +95,12 @@ class IntelligenceOrchestrator:
         self.repository = repository
         self._log = logger.bind(report_id=report_id)
 
-        # Two agents read the homepage, which is fetched and paid for once.
+        # Three agents read the homepage, which is fetched and paid for once.
         pages = SharedPages()
         self._research_agent = ResearchAgent(firecrawl_client=pages)
         self._news_agent = NewsAgent()
         self._pricing_agent = PricingAgent(firecrawl_client=pages)
-        self._hiring_agent = HiringAgent()
+        self._hiring_agent = HiringAgent(firecrawl_client=pages)
         self._report_agent = ReportGenerationAgent()
 
     async def run_pipeline(self) -> OrchestratorResult:

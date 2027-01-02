@@ -46,6 +46,19 @@ class RequestPacer:
         self._held_until = max(self._held_until, time.monotonic() + seconds)
 
 
+#: Models that did not answer, and until when other models are asked first.
+_resting: dict[str, float] = {}
+
+
+def rest(model: str, seconds: float) -> None:
+    """Asks another model first for this long."""
+    _resting[model] = time.monotonic() + seconds
+
+
+def is_resting(model: str) -> bool:
+    return _resting.get(model, 0.0) > time.monotonic()
+
+
 _pacers: dict[str, RequestPacer] = {}
 
 

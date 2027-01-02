@@ -24,7 +24,7 @@ from src.ai.schemas import (
     PricingAgentInput,
     PricingAgentOutput,
 )
-from src.ai.text import is_same_site, linked_hosts, readable_text
+from src.ai.text import careers_link, is_same_site, linked_hosts, readable_text
 from src.domains.competitors.watching import default_pages, pricing_url
 
 SITE = "https://acme.com"
@@ -142,6 +142,53 @@ async def test_job_boards_never_give_the_number_of_open_roles(source, expected) 
     result = await HiringAgent(tavily, gemini).run(HiringAgentInput(**COMPANY))
     assert result.total_open_roles == expected
     assert result.source_urls == [source]
+
+
+@pytest.mark.parametrize(
+    ("links", "expected"),
+    [
+        ("[Careers](/careers) [Open positions](https://jobs.lever.co/acme)", "https://jobs.lever.co/acme"),
+        ("[**Careers**](/careers \"Work here\")", f"{SITE}/careers"),
+        ("[Jobs](https://in.linkedin.com/company/acme/jobs) [Join us](mailto:a@b.com) [Career advice](/blog)", None),
+        ("[Save on fuel](/fuel) []( )", None),
+    ],
+)
+def test_finds_the_jobs_page_a_homepage_links_to(links, expected) -> None:
+    assert careers_link(links, SITE) == expected
+
+
+async def test_openings_come_from_the_companys_own_page() -> None:
+    jobs = "https://acme.hire.example/open"
+    tavily, gemini = AsyncMock(), AsyncMock()
+    tavily.search.return_value = []
+    gemini.extract_structured.return_value = HiringAgentOutput(
+        source_urls=[jobs], postings=[], total_open_roles=12, top_departments=[], confidence=0.5
+    )
+    pages = _pages({SITE: f"[Open positions]({jobs})", jobs: "12 open roles"})
+    result = await HiringAgent(tavily, gemini, pages).run(HiringAgentInput(**COMPANY))
+    assert "12 open roles" in gemini.extract_structured.await_args.kwargs["prompt"]
+    assert (result.total_open_roles, result.source_urls) == (12, [jobs])
+
+
+async def test_an_event_has_the_date_of_its_first_article() -> None:
+    tavily, gemini = AsyncMock(), AsyncMock()
+    tavily.search.return_value = [
+        {"url": "https://n.com/late", "published_date": "Thu, 10 Dec 2026 08:00:00 GMT"},
+        {"url": "https://n.com/first", "published_date": "2026-12-08"},
+        {"url": "https://n.com/undated", "published_date": "soon"},
+    ]
+    gemini.extract_structured.return_value = NewsAgentOutput(
+        items=[
+            NewsItem(
+                headline="A", source="N", summary="A", url="https://n.com/late",
+                other_urls=["https://n.com/first", "https://n.com/undated"],
+            )
+        ],
+        key_themes=[],
+        confidence=0.5,
+    )
+    result = await NewsAgent(tavily, gemini).run(NewsAgentInput(**COMPANY))
+    assert result.items[0].published_at.date().isoformat() == "2026-12-08"
 
 
 async def test_search_sends_the_date_limit_only_when_asked(monkeypatch) -> None:

@@ -38,12 +38,13 @@ def _quota(period: str, delay: str) -> APIError:
 @pytest.fixture
 def clock(monkeypatch):
     """Lets time pass only when something sleeps, and records each call's start."""
-    clock = SimpleNamespace(now=1000.0, starts=[], answers=[])
+    clock = SimpleNamespace(now=1000.0, starts=[], models=[], answers=[])
 
     async def sleep(seconds: float) -> None:
         clock.now += seconds
 
     async def generate(**kwargs):
+        clock.models.append(kwargs["model"])
         clock.starts.append(clock.now - 1000)
         answer = clock.answers.pop(0) if clock.answers else GOOD
         if isinstance(answer, Exception):
@@ -51,6 +52,9 @@ def clock(monkeypatch):
         return answer
 
     monkeypatch.setattr(pacing, "_pacers", {})
+    monkeypatch.setattr(pacing, "_resting", {})
+    monkeypatch.setattr(settings.ai, "gemini_model", "main")
+    monkeypatch.setattr(settings.ai, "gemini_fallback_model", "")
     monkeypatch.setattr(pacing.time, "monotonic", lambda: clock.now)
     monkeypatch.setattr(gemini, "asyncio", SimpleNamespace(sleep=sleep, timeout=asyncio.timeout))
     monkeypatch.setattr(settings.ai, "gemini_requests_per_minute", 5)
@@ -109,3 +113,23 @@ async def test_request_mistakes_are_not_repeated(clock) -> None:
     with pytest.raises(GeminiException):
         await _ask()
     assert clock.starts == [0]
+
+
+@pytest.mark.parametrize("answers", [[_error(503)] * 2, [_quota("Day", "20s")]])
+async def test_another_model_is_asked_when_the_first_does_not_answer(clock, monkeypatch, answers) -> None:
+    monkeypatch.setattr(settings.ai, "gemini_fallback_model", "other")
+    clock.answers = list(answers)
+    assert (await _ask()).text == "ok"
+    await _ask()
+    assert clock.models == ["main"] * len(answers) + ["other"] * 2
+    clock.now += gemini.REST_SECONDS
+    await _ask()
+    assert clock.models[-1] == "main"
+
+
+async def test_request_mistakes_are_not_sent_to_another_model(clock, monkeypatch) -> None:
+    monkeypatch.setattr(settings.ai, "gemini_fallback_model", "other")
+    clock.answers = [_error(400)]
+    with pytest.raises(GeminiException):
+        await _ask()
+    assert clock.models == ["main"]
