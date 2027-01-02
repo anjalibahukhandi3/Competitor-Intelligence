@@ -157,3 +157,6 @@ storage/screenshots/
 
 # Environment
 .env
+
+# Backups made by docker/backup.sh
+backups/

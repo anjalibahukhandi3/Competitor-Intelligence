@@ -3,7 +3,7 @@
 from ipaddress import ip_address, ip_network
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
-from jose import JWTError
+from jwt import InvalidTokenError
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
@@ -23,6 +23,7 @@ from src.database import get_db
 from src.domains.users.models import User
 from src.domains.users.repositories import UserRepository
 from src.domains.users.schemas import (
+    AccountDeletion,
     EmailVerification,
     MessageResponse,
     PasswordChange,
@@ -176,7 +177,7 @@ async def logout(
         return
     try:
         session_id = decode_access_token(token).get("sid")
-    except JWTError:
+    except InvalidTokenError:
         return
     if session_id:
         await UserService(UserRepository(db)).logout(session_id)
@@ -215,6 +216,26 @@ async def change_password(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await forget_attempts("change-password", current_user.id)
     return _token_response(response, token)
+
+
+@router.post(
+    "/delete-account", status_code=status.HTTP_204_NO_CONTENT, summary="Delete the account and its data"
+)
+async def delete_account(
+    data: AccountDeletion,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    """Deletes everything the caller has stored. This cannot be undone."""
+    user_id = current_user.id
+    await count_attempt("delete-account", user_id, limit=10, seconds=15 * MINUTE)
+    try:
+        await UserService(UserRepository(db)).delete_account(current_user, data.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    clear_session_cookie(response)
+    logger.info("Account deleted", user_id=user_id)
 
 
 @router.post(

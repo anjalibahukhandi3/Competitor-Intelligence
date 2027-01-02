@@ -67,7 +67,7 @@ async def test_whatsapp_fills_the_template_without_line_breaks(requests, monkeyp
 async def test_email_escapes_the_page_text(monkeypatch) -> None:
     sent = {}
     monkeypatch.setattr(settings.external, "resend_api_key", "re_test")
-    monkeypatch.setattr(settings.external, "sender_email", "alerts@example.com")
+    monkeypatch.setattr(settings.external, "sender_email", "alerts@orbitdesk.io")
     monkeypatch.setattr("resend.Emails.send", lambda params: sent.update(params) or {"id": "1"})
     await send_alert_email("me@example.com", MESSAGE)
     assert (sent["to"], sent["subject"]) == (["me@example.com"], MESSAGE.title)

@@ -16,6 +16,8 @@ import httpx
 from PIL import Image
 
 PICTURE_DIR = Path("storage") / "screenshots"
+#: Formats a downloaded picture may have. Others are refused without being read.
+PICTURE_FORMATS = ("PNG", "JPEG", "WEBP")
 MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
 #: Pictures are stored at this width, and cut off below this height.
 STORED_WIDTH = 1200
@@ -67,7 +69,7 @@ async def download_picture(url: str) -> bytes:
 
 def store_picture(data: bytes, competitor_id: str, name: str) -> None:
     """Saves a downloaded picture as WebP, scaled to one width so two can be compared."""
-    with Image.open(io.BytesIO(data)) as original:
+    with Image.open(io.BytesIO(data), formats=PICTURE_FORMATS) as original:
         picture = original.convert("RGB")
     height = max(1, round(picture.height * STORED_WIDTH / picture.width))
     picture = picture.resize((STORED_WIDTH, height)).crop((0, 0, STORED_WIDTH, min(height, STORED_HEIGHT)))

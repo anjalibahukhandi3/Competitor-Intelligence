@@ -8,8 +8,12 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.core.security import create_password_reset_token
+from src.database import async_session_maker
+from src.domains.competitors.models import Competitor
+from src.domains.reports.models import Report
+from src.domains.users.models import User
 from src.main import app
-from tests.helpers import signed_in_client
+from tests.helpers import add_competitor, signed_in_client
 
 pytestmark = pytest.mark.usefixtures("test_database")
 
@@ -134,3 +138,33 @@ async def test_reset_says_so_when_email_is_not_set_up() -> None:
             response = await client.post("/auth/forgot-password", json={"email": "a@example.com"})
     assert response.status_code == 503
     assert "not set up" in response.json()["detail"]
+
+
+async def test_deleting_the_account_removes_everything_it_had(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("src.domains.snapshots.pictures.PICTURE_DIR", tmp_path / "pictures")
+    client, user_id = await signed_in_client()
+    neighbour, _ = await signed_in_client()
+    async with aclosing(client), aclosing(neighbour):
+        email = (await client.get("/auth/me")).json()["email"]
+        company, theirs = await add_competitor(client), await add_competitor(neighbour)
+        picture = tmp_path / "pictures" / company["id"] / "page.webp"
+        picture.parent.mkdir(parents=True)
+        pdf = tmp_path / "report.pdf"
+        for file in (picture, pdf):
+            file.write_bytes(b"x")
+        async with async_session_maker() as session:
+            session.add(Report(competitor_id=company["id"], status="completed", pdf_path=str(pdf)))
+            await session.commit()
+
+        wrong = await client.post("/auth/delete-account", json={"password": "Wrong12345"})
+        assert wrong.status_code == 400
+        assert pdf.exists()
+
+        assert (await client.post("/auth/delete-account", json={"password": OLD})).status_code == 204
+        assert not picture.exists() and not pdf.exists()
+        assert (await client.get("/auth/me")).status_code == 401
+        assert not await _can_sign_in(client, email, OLD)
+        async with async_session_maker() as session:
+            assert await session.get(User, user_id) is None
+            assert await session.get(Competitor, company["id"]) is None
+            assert await session.get(Competitor, theirs["id"]) is not None

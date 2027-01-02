@@ -53,6 +53,11 @@ class UserRepository:
         user = await self.get_by_email(email)
         return user is not None
 
+    async def delete(self, user_id: str) -> None:
+        """Deletes a user. The database deletes everything that belongs to them."""
+        await self.db.execute(delete(User).where(User.id == user_id))
+        await self.db.commit()
+
     async def get_by_session(self, session_id: str, user_id: str) -> User | None:
         """Retrieves a user while this sign-in of theirs has not ended."""
         statement = (

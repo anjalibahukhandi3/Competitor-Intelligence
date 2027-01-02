@@ -10,7 +10,8 @@ const SECTIONS = [
   ['Alerts', 'If you turn alerts on, the email address, Slack address or WhatsApp number you enter is stored to send them.'],
   ['Other services', 'Public pages are fetched and searched with outside services, and their text is sent to an AI model that writes the summaries, reports and answers. Questions you type under Ask your data go to that model with the saved facts needed to answer them.'],
   ['In your browser', 'Your sign-in and your choice of light or dark theme are kept in this browser. The sign-in is a cookie that ends when you sign out. There are no advertising or tracking cookies.'],
-  ['Removing data', 'Deleting a competitor removes it from your account. To have the whole account removed, ask whoever runs this service for you.'],
+  ['When something fails', 'Details of the error may be sent to an error reporting service, so that it can be fixed. They leave out what you typed and your sign-in.'],
+  ['Removing data', 'Deleting a competitor removes its checks, pictures and reports. Deleting your account under Settings removes everything in it. Copies in backups are removed when the backups expire, normally after 14 days.'],
 ]
 
 export default function PrivacyPage() {

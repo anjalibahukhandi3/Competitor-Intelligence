@@ -41,6 +41,9 @@ swap('src/app/page.js', [
   ['Sign in', 'Open demo'],
   ['Create an account', 'Open the demo'],
 ])
+swap('src/components/settings/DeleteAccount.js', [
+  ["window.location.assign('/')", "window.location.assign('/Competitor-Intelligence/')"],
+])
 swap('src/components/layout/DashboardLayout.js', [['{children}</main>',
   `<p className="mb-6 text-sm text-muted">Demo with sample data. Checks and reports are simulated. Reload to reset.</p>
         {children}</main>`]])
