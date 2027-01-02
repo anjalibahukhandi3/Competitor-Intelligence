@@ -4,7 +4,7 @@ import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
 import bcrypt
-from jose import JWTError, jwt
+import jwt
 from passlib.context import CryptContext
 
 from src.config import settings
@@ -66,7 +66,7 @@ def create_access_token(subject: str, email: str | None = None, session_id: str 
 def decode_access_token(token: str) -> dict:
     """Decodes and validates a JWT access token, returning its payload dictionary.
 
-    Raises JWTError if the token signature is invalid or expired.
+    Raises jwt.InvalidTokenError if the token is invalid or expired, or came from an emailed link.
     """
     return jwt.decode(
         token,
@@ -84,10 +84,9 @@ def _read_link_token(token: str, audience: str) -> dict | None:
             algorithms=[settings.security.algorithm],
             audience=audience,
         )
-    except JWTError:
+    except jwt.InvalidTokenError:
         return None
-    # The library accepts tokens without an audience, such as access tokens.
-    return payload if payload.get("aud") == audience else None
+    return payload
 
 
 def create_email_verification_token(user_id: str) -> str:

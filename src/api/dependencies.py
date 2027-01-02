@@ -2,7 +2,7 @@
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError
+from jwt import InvalidTokenError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
@@ -71,7 +71,7 @@ async def get_current_user(
         raise credentials_exception
     try:
         payload = decode_access_token(token)
-    except JWTError:
+    except InvalidTokenError:
         raise credentials_exception
     user_id, session_id = payload.get("sub"), payload.get("sid")
     if not user_id or not session_id:

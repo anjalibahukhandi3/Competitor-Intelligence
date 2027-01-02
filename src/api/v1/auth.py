@@ -3,7 +3,7 @@
 from ipaddress import ip_address, ip_network
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
-from jose import JWTError
+from jwt import InvalidTokenError
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
@@ -176,7 +176,7 @@ async def logout(
         return
     try:
         session_id = decode_access_token(token).get("sid")
-    except JWTError:
+    except InvalidTokenError:
         return
     if session_id:
         await UserService(UserRepository(db)).logout(session_id)
