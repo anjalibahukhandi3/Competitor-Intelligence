@@ -14,7 +14,7 @@ RUN npm run build
 FROM node:24-alpine AS runner
 ENV NODE_ENV=production
 WORKDIR /app
-COPY --from=builder /app/package.json /app/package-lock.json ./
+COPY --from=builder /app/package.json /app/package-lock.json /app/next.config.js ./
 RUN npm ci --omit=dev
 COPY --from=builder --chown=node:node /app/.next ./.next
 USER node
