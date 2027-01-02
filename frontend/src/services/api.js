@@ -102,6 +102,11 @@ export const authApi = {
     )
     markSignedIn(response.data)
   },
+  /** Deletes the account and everything in it. */
+  deleteAccount: async (password) => {
+    await api.post('/auth/delete-account', { password }, { skipErrorToast: true })
+    markSignedOut()
+  },
   requestPasswordReset: (email) =>
     api.post('/auth/forgot-password', { email }, { skipErrorToast: true }),
   resetPassword: (token, new_password) =>

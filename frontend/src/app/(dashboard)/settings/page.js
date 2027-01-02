@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import DeleteAccount from '@/components/settings/DeleteAccount'
 import PasswordForm from '@/components/settings/PasswordForm'
 import ProfileForm from '@/components/settings/ProfileForm'
 import PageHeader from '@/components/ui/PageHeader'
@@ -37,6 +38,8 @@ export default function SettingsPage() {
           </li>
         </ul>
       </Section>
+
+      <DeleteAccount />
     </div>
   )
 }

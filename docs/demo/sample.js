@@ -181,5 +181,6 @@ let profile = {id:'demo', email:'demo@example.com', first_name:'Demo', last_name
 export const authApi = {
   getProfile:async () => result(profile),
   updateProfile:async changes => result(profile = {...profile, ...changes}),
-  changePassword:async () => {}
+  changePassword:async () => {},
+  deleteAccount:async () => {}
 }

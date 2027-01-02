@@ -42,6 +42,14 @@ class PasswordChange(BaseModel):
     _password_length = field_validator("new_password")(_fits_bcrypt_limit)
 
 
+class AccountDeletion(BaseModel):
+    """A signed-in user deleting their account. The password shows that it is really them."""
+
+    password: str
+
+    _password_length = field_validator("password")(_fits_bcrypt_limit)
+
+
 class PasswordResetRequest(BaseModel):
     """Someone who cannot sign in asking for a reset link."""
 

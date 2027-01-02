@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +23,9 @@ from src.core.security import (
     verify_password,
 )
 from src.core.utils.email import EmailException, send_email
+from src.domains.competitors.files import delete_competitor_files
+from src.domains.competitors.repositories import CompetitorRepository
+from src.domains.reports.repositories import ReportRepository
 from src.domains.users.models import User
 from src.domains.users.repositories import UserRepository
 from src.domains.users.schemas import UserCreate, UserLogin, UserProfile
@@ -121,6 +125,16 @@ class UserService:
             raise ValueError("Your current password is not correct")
         await self._set_password(user, new_password)
         return await self._start_session(user)
+
+    async def delete_account(self, user: User, password: str) -> None:
+        """Deletes the account with its competitors, checks, reports, pictures and sign-ins."""
+        if not verify_password(password, user.hashed_password):
+            raise ValueError("Your password is not correct")
+        db = self.repository.db
+        competitor_ids = [c.id for c in await CompetitorRepository(db).get_by_user(user.id)]
+        pdf_paths = await ReportRepository(db).get_pdf_paths(competitor_ids)
+        await self.repository.delete(user.id)
+        await asyncio.to_thread(delete_competitor_files, competitor_ids, pdf_paths)
 
     async def reset_password(self, token: str, new_password: str) -> User:
         """Sets a new password with the token from a reset link, which works once."""
